@@ -1,0 +1,89 @@
+// Duman testi: derlenmiş oyunu açar ve iki çizim yolunda da kare çizildiğini doğrular.
+// Kullanım: npm run build && npm run smoke
+// CHROMIUM_PATH verilirse o tarayıcı kullanılır; SMOKE_SHOTS=klasör ekran görüntüsü kaydeder.
+import { chromium } from 'playwright';
+import { preview } from 'vite';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+
+const shotsDir = process.env.SMOKE_SHOTS;
+if (shotsDir) mkdirSync(shotsDir, { recursive: true });
+
+const server = await preview({ preview: { port: 0, host: '127.0.0.1' }, logLevel: 'silent' });
+const base = server.resolvedUrls?.local[0];
+if (!base) throw new Error('Önizleme sunucusu adres vermedi.');
+
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM_PATH || undefined,
+  // Ekran kartı olmayan makinelerde (CI) yazılımsal çizim ve WebGPU denemesi.
+  args: ['--enable-unsafe-webgpu', '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist'],
+});
+
+const cases = [
+  { name: 'otomatik', query: '', expect: null },
+  { name: 'webgl-zorla', query: '?renderer=webgl', expect: 'webgl2' },
+];
+
+let failed = false;
+try {
+  for (const testCase of cases) {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+
+    try {
+      await page.goto(base + testCase.query);
+
+      // Oyun hazır olana ve döngü ilerleyene kadar bekle. WebGPU cihazı kaybolursa oyun
+      // sayfayı WebGL 2 yolunda yeniden açar; bu yüzden bekleme birkaç kez denenir.
+      let state = null;
+      for (let attempt = 0; attempt < 4 && !state; attempt++) {
+        try {
+          await page.waitForFunction(() => window.__race?.ready || window.__race?.error, null, { timeout: 60_000 });
+          const first = await page.evaluate(() => ({ ...window.__race }));
+          if (first.error) throw new Error(first.error);
+          await page.waitForFunction(
+            (start) => window.__race.frames >= start.frames + 30 && window.__race.steps > start.steps,
+            first,
+            { timeout: 60_000 },
+          );
+          state = await page.evaluate(() => ({ ...window.__race }));
+        } catch (error) {
+          if (!/context was destroyed|navigation/i.test(error.message)) throw error;
+        }
+      }
+      if (!state) throw new Error('oyun yeniden yüklemeler arasında hazır duruma gelmedi');
+
+      if (testCase.expect && state.backend !== testCase.expect) {
+        throw new Error(`beklenen çizim yolu ${testCase.expect}, gelen ${state.backend}`);
+      }
+
+      // Görüntünün gerçekten çizildiğini doğrula: sahne tek renk (boş) olmamalı.
+      // Ekrandaki tuval yerine ara belleğe çizilip okunur, çünkü ekran kartı olmayan
+      // makinelerde WebGPU tuvali geri okunamıyor.
+      const colors = await page.evaluate(() => window.__race.probe());
+      if (colors < 4) throw new Error(`sahne boş çiziliyor (${colors} farklı renk)`);
+
+      // Cihaz kaybı sırasında tarayıcının kendi attığı hatalar yedeğe düşmenin parçasıdır.
+      const real = state.fellBack ? errors.filter((text) => !/Instance dropped|Instance reference/.test(text)) : errors;
+      if (real.length) throw new Error(`konsol hataları: ${real.join(' | ')}`);
+      if (shotsDir) await page.screenshot({ path: join(shotsDir, `${testCase.name}.png`) });
+
+      const note = state.fellBack ? ' (WebGPU cihazı kayboldu, WebGL 2 yedeğine düşüldü)' : '';
+      console.log(`GEÇTİ  ${testCase.name}: çizim yolu ${state.backend}${note}, ${state.frames} kare, ${state.steps} adım, ${colors} renk`);
+    } catch (error) {
+      failed = true;
+      console.error(`KALDI  ${testCase.name}: ${error.message}`);
+    } finally {
+      await page.close();
+    }
+  }
+} finally {
+  await browser.close();
+  await server.close();
+}
+
+process.exit(failed ? 1 : 0);
