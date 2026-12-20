@@ -98,15 +98,60 @@ describe('araç fiziği', () => {
     }
   });
 
-  it('el freni aracı dönüşün içine savurur', () => {
+  it('el freni aracı dönüşün içine çabuk savurur', () => {
+    for (const kmh of [50, 90, 140]) {
+      for (const steer of [1, -1]) {
+        const { vehicle, run, reach } = setup();
+        run({}, 1);
+        reach(kmh);
+        // Gaz basılıyken bile: direksiyon ve el freni aynı anda.
+        let turned = 0;
+        let secondsTo90 = 0;
+        run({ steer, handbrake: true, throttle: 1 }, 1.5, () => {
+          turned += -steer * vehicle.body.angvel().y * STEP;
+          if (turned < Math.PI / 2) secondsTo90 += STEP;
+        });
+        expect(secondsTo90).toBeLessThan(0.9);
+      }
+    }
+  });
+
+  it('kısa bir el freni dokunuşu da arkayı kaydırır', () => {
+    const turnedBy = (handbrake: boolean) => {
+      const { vehicle, run, reach } = setup();
+      run({}, 1);
+      reach(90);
+      let turned = 0;
+      const track = () => (turned += -vehicle.body.angvel().y * STEP);
+      run({ steer: 1 }, 0.3, track);
+      run({ steer: 1, handbrake }, 0.4, track);
+      return turned;
+    };
+    expect(turnedBy(true)).toBeGreaterThan(turnedBy(false) * 1.4);
+  });
+
+  it('düz gidişte el freni aracı durdurur ve savurmaz', () => {
     const { vehicle, run, reach } = setup();
     run({}, 1);
-    reach(80);
-    run({ steer: 1 }, 0.5);
-    const before = Math.abs(vehicle.body.angvel().y);
-    run({ steer: 1, handbrake: true }, 0.75);
-    expect(vehicle.body.angvel().y).toBeLessThan(0);
-    expect(Math.abs(vehicle.body.angvel().y)).toBeGreaterThan(before * 1.5);
+    reach(100);
+    let seconds = 0;
+    run({ handbrake: true }, 6, () => {
+      if (vehicle.speedKmh() > 3) seconds += STEP;
+    });
+    expect(seconds).toBeLessThan(3.5);
+    expect(Math.abs(vehicle.pose().position.x)).toBeLessThan(1);
+    expect(vehicle.uprightness()).toBeGreaterThan(0.99);
+  });
+
+  it('el freni bırakılınca arka tutuş geri gelir', () => {
+    const { vehicle, run, reach } = setup();
+    run({}, 1);
+    reach(60);
+    run({ handbrake: true }, 0.3);
+    run({ throttle: 1 }, 6);
+    // Tutuş geri gelmeseydi araç hızlanırken savrulurdu.
+    expect(Math.abs(vehicle.body.angvel().y)).toBeLessThan(0.05);
+    expect(vehicle.speedKmh()).toBeGreaterThan(120);
   });
 
   it('ters dönen araç düzeltilir', () => {

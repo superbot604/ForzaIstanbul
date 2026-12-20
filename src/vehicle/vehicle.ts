@@ -34,7 +34,11 @@ export class Vehicle {
   readonly tuning: VehicleTuning;
   private readonly controller: RAPIER.DynamicRayCastVehicleController;
   private steering = 0;
+  /** El freninin arka tutuşa etkisi: 1 çekili, 0 tümüyle bırakılmış. Bırakınca yavaşça söner. */
+  private handbrakeGrip = 0;
   private readonly wheels: WheelState[] = [];
+  /** Gövdenin dikey eksen çevresindeki eylemsizliği (kg·m²). */
+  private readonly yawInertia: number;
 
   constructor(
     private readonly world: RAPIER.World,
@@ -54,6 +58,7 @@ export class Vehicle {
       y: (t.mass / 12) * (width * width + length * length),
       z: (t.mass / 12) * (width * width + height * height),
     };
+    this.yawInertia = inertia.y;
     this.body = world.createRigidBody(
       RAPIER.RigidBodyDesc.dynamic()
         .setTranslation(spawn.position.x, spawn.position.y, spawn.position.z)
@@ -116,6 +121,13 @@ export class Vehicle {
     const command = computeDrive(input, speed, t);
     this.steering = stepSteering(this.steering, command.steerTarget, dt, t);
 
+    // El freni anında tutuşu düşürür; bırakınca tutuş kısa sürede geri gelir, böylece kısa bir
+    // dokunuş da arkayı savurmaya yeter.
+    this.handbrakeGrip = command.handbrake ? 1 : Math.max(0, this.handbrakeGrip - dt / t.handbrakeRecovery);
+    const mix = (from: number, to: number) => from + (to - from) * this.handbrakeGrip;
+    const rearSlip = mix(t.frictionSlipRear, t.frictionSlipHandbrake);
+    const rearSideGrip = mix(t.sideFrictionStiffness, t.handbrakeSideGrip);
+
     for (const i of FRONT) {
       // Motorun artı açısı sola çevirir; girdi "artı = sağ" olduğu için işaret çevrilir.
       this.controller.setWheelSteering(i, -this.steering);
@@ -125,10 +137,12 @@ export class Vehicle {
     for (const i of REAR) {
       this.controller.setWheelEngineForce(i, command.engineRear);
       this.controller.setWheelBrake(i, command.brakeRear);
-      this.controller.setWheelFrictionSlip(i, command.rearFrictionSlip);
+      this.controller.setWheelFrictionSlip(i, rearSlip);
+      this.controller.setWheelSideFrictionStiffness(i, rearSideGrip);
     }
 
     this.applyAero();
+    this.applyHandbrakeAssist(input, speed);
     // Koniler gibi hareketli nesneler tekerlek için zemin sayılmaz; onlara gövde çarpar.
     this.controller.updateVehicle(dt, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC);
 
@@ -153,6 +167,21 @@ export class Vehicle {
     const down = this.grounded() ? -t.downforceCoefficient * speed * speed : 0;
     const up = this.localAxis(0, 1, 0);
     this.body.addForce({ x: v.x * drag + up.x * down, y: v.y * drag + up.y * down, z: v.z * drag + up.z * down }, true);
+  }
+
+  /**
+   * El freni çekili ve direksiyon çevriliyken aracı dönüşün içine iter. Lastik fiziği tek başına
+   * ağır kalıyor; bu yardım el freni dönüşünü çabuk ve öngörülebilir yapar.
+   */
+  private applyHandbrakeAssist(input: DriveInput, forwardSpeed: number): void {
+    this.body.resetTorques(false);
+    if (!input.handbrake || input.steer === 0 || !this.grounded()) return;
+    // Dururken etkisizdir; 30 km/sa civarında tam güce ulaşır. Geri giderken yön tersine döner.
+    const strength = Math.min(1, Math.abs(forwardSpeed) / 8) * Math.sign(forwardSpeed);
+    // Sağa direksiyon (artı), yukarı eksen çevresinde eksi dönüş demektir.
+    const torque = -input.steer * strength * this.tuning.handbrakeYawAssist * this.yawInertia;
+    const up = this.localAxis(0, 1, 0);
+    this.body.addTorque({ x: up.x * torque, y: up.y * torque, z: up.z * torque }, true);
   }
 
   private localAxis(x: number, y: number, z: number): { x: number; y: number; z: number } {
@@ -206,6 +235,7 @@ export class Vehicle {
     this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
     this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     this.steering = 0;
+    this.handbrakeGrip = 0;
   }
 
   /** Aracı bulunduğu yerde, baktığı yönü koruyarak tekerleklerinin üstüne koyar. */

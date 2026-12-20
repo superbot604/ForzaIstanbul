@@ -10,7 +10,8 @@ export interface DriveCommand {
   brakeRear: number;
   /** Hedef direksiyon açısı (rad). Artı değer sağa. */
   steerTarget: number;
-  rearFrictionSlip: number;
+  /** El freni çekili mi: arka tutuşu araç sınıfı yumuşatarak uygular. */
+  handbrake: boolean;
 }
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * Math.min(1, Math.max(0, t));
@@ -58,13 +59,19 @@ export function computeDrive(input: DriveInput, forwardSpeed: number, tuning: Ve
   const coasting = engine === 0 && brake === 0 ? tuning.engineBrake : 0;
   const brakeTotal = brake * tuning.brakeForce;
   const handbrake = input.handbrake ? tuning.handbrakeForce : 0;
+  // El freni çekiliyken arka aksa itiş gitmez; yoksa gaz, kilitlenen tekerleği yeniden döndürür.
+  const rearShare = input.handbrake ? 0 : tuning.rearDriveShare;
+  const steerLimit = Math.min(
+    tuning.steerAngleLow,
+    maxSteerAngle(forwardSpeed, tuning) * (input.handbrake ? tuning.handbrakeSteerBoost : 1),
+  );
 
   return {
     engineFront: (engine * (1 - tuning.rearDriveShare)) / 2,
-    engineRear: (engine * tuning.rearDriveShare) / 2,
+    engineRear: (engine * rearShare) / 2,
     brakeFront: brakeTotal * tuning.brakeFrontShare + coasting,
     brakeRear: brakeTotal * (1 - tuning.brakeFrontShare) + coasting + handbrake,
-    steerTarget: input.steer * maxSteerAngle(forwardSpeed, tuning),
-    rearFrictionSlip: input.handbrake ? tuning.frictionSlipHandbrake : tuning.frictionSlipRear,
+    steerTarget: input.steer * steerLimit,
+    handbrake: input.handbrake,
   };
 }
