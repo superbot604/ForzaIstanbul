@@ -170,7 +170,7 @@ describe('OpenStreetMap çıkarımı', () => {
 
     // Kıyının güneyi deniz: iki karoda da su alanı ve rıhtım bariyeri var.
     for (const tile of [first, second]) {
-      expect(tile.areas.some((area) => area.k === 'water')).toBe(true);
+      expect(tile.areas.some((area) => area.k === 'sea')).toBe(true);
       expect(tile.barriers).toHaveLength(1);
     }
     expect(first.areas.some((area) => area.k === 'park')).toBe(true);

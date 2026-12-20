@@ -13,24 +13,28 @@ const LOAD_RADIUS = 3;
 const UNLOAD_RADIUS = 4;
 /** Aynı anda işçide bekleyen en çok karo. */
 const MAX_PENDING = 3;
-const LAND_COLOR = 0xa8a294;
+/** Bölge sınırındaki görünmez duvarın yüksekliği (m). */
+const BOUNDARY_HEIGHT = 400;
 
 interface LoadedTile extends TileRef {
   objects: THREE.Mesh[];
-  collider: RAPIER.Collider | null;
+  colliders: RAPIER.Collider[];
 }
 
 /**
- * Zemin katmanı malzemesi. Zemin her şeyin altındadır; katmanlar derinlik sınaması yapılmadan,
- * sırayla üst üste boyanır. Böylece aynı yükseklikteki yol, kaldırım ve alanlar titreşmez.
+ * Araziye serilen katmanların (alan, kaldırım, yol) malzemesi. Katmanlar arazinin birkaç santimetre
+ * üstündedir ve derinlik yazmadan, sırayla üst üste boyanır: araziyle derinlik sınaması yapılır
+ * (tepe arkasında kalan yol görünmez), ama katmanlar birbiriyle yarışmaz ve titreşmez.
  */
-function groundMaterial(): THREE.MeshStandardMaterial {
+function overlayMaterial(layer: number): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.92,
     metalness: 0,
-    depthTest: false,
     depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2 - layer * 2,
+    polygonOffsetUnits: -2 - layer * 2,
   });
 }
 
@@ -58,30 +62,23 @@ export async function createCityWorld(physics: RAPIER.World): Promise<GameWorld>
   const scene = new THREE.Scene();
   const environment = createEnvironment(scene, { shadowRange: 70, fogNear: 200, fogFar: 760 });
 
-  // Bölgenin sınırları ve çevresinde pay: araç haritanın dışına da çıkabilsin.
-  const MARGIN = 400;
-  const minX = manifest.minX * TILE_SIZE - MARGIN;
-  const maxX = (manifest.maxX + 1) * TILE_SIZE + MARGIN;
-  const minZ = manifest.minZ * TILE_SIZE - MARGIN;
-  const maxZ = (manifest.maxZ + 1) * TILE_SIZE + MARGIN;
+  // Bölgenin dört yanına görünmez duvar: araç haritanın dışına, zeminsiz boşluğa çıkamaz.
+  const minX = manifest.minX * TILE_SIZE;
+  const maxX = (manifest.maxX + 1) * TILE_SIZE;
+  const minZ = manifest.minZ * TILE_SIZE;
+  const maxZ = (manifest.maxZ + 1) * TILE_SIZE;
   const centerX = (minX + maxX) / 2;
   const centerZ = (minZ + maxZ) / 2;
+  const wall = (halfX: number, halfZ: number, x: number, z: number) =>
+    physics.createCollider(RAPIER.ColliderDesc.cuboid(halfX, BOUNDARY_HEIGHT, halfZ).setTranslation(x, 0, z).setFriction(0));
+  wall((maxX - minX) / 2 + 2, 1, centerX, minZ + 1);
+  wall((maxX - minX) / 2 + 2, 1, centerX, maxZ - 1);
+  wall(1, (maxZ - minZ) / 2 + 2, minX + 1, centerZ);
+  wall(1, (maxZ - minZ) / 2 + 2, maxX - 1, centerZ);
 
-  const land = new THREE.Mesh(
-    new THREE.PlaneGeometry(maxX - minX, maxZ - minZ),
-    new THREE.MeshStandardMaterial({ color: LAND_COLOR, roughness: 0.95, depthTest: false, depthWrite: false }),
-  );
-  land.rotation.x = -Math.PI / 2;
-  land.position.set(centerX, 0, centerZ);
-  land.receiveShadow = true;
-  land.renderOrder = -40;
-  land.frustumCulled = false;
-  scene.add(land);
-  physics.createCollider(
-    RAPIER.ColliderDesc.cuboid((maxX - minX) / 2, 1, (maxZ - minZ) / 2).setTranslation(centerX, -1, centerZ).setFriction(1),
-  );
-
-  const layerMaterials = [groundMaterial(), groundMaterial(), groundMaterial()];
+  const terrainMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
+  const seaMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.25, metalness: 0 });
+  const layerMaterials = [overlayMaterial(0), overlayMaterial(1), overlayMaterial(2)];
   const buildingMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
 
   const loaded = new Map<string, LoadedTile>();
@@ -107,6 +104,16 @@ export async function createCityWorld(physics: RAPIER.World): Promise<GameWorld>
     if (!ref) return;
 
     const objects: THREE.Mesh[] = [];
+    const terrain = new THREE.Mesh(toGeometry(geometry.terrain), terrainMaterial);
+    terrain.receiveShadow = true;
+    terrain.renderOrder = -40;
+    objects.push(terrain);
+    if (geometry.sea) {
+      const sea = new THREE.Mesh(toGeometry(geometry.sea), seaMaterial);
+      sea.receiveShadow = true;
+      sea.renderOrder = -39;
+      objects.push(sea);
+    }
     [geometry.areas, geometry.pavements, geometry.roads].forEach((data, layer) => {
       if (!data) return;
       const mesh = new THREE.Mesh(toGeometry(data), layerMaterials[layer]);
@@ -122,10 +129,20 @@ export async function createCityWorld(physics: RAPIER.World): Promise<GameWorld>
     }
     for (const object of objects) scene.add(object);
 
-    const collider = geometry.collider
-      ? physics.createCollider(RAPIER.ColliderDesc.trimesh(geometry.collider.vertices, geometry.collider.indices).setFriction(0.3))
-      : null;
-    loaded.set(ref.key, { ...ref, objects, collider });
+    const { cells, heights } = geometry.terrainCollider;
+    const colliders = [
+      physics.createCollider(
+        RAPIER.ColliderDesc.heightfield(cells, cells, heights, { x: TILE_SIZE, y: 1, z: TILE_SIZE })
+          .setTranslation(geometry.centerX, 0, geometry.centerZ)
+          .setFriction(1),
+      ),
+    ];
+    if (geometry.collider) {
+      colliders.push(
+        physics.createCollider(RAPIER.ColliderDesc.trimesh(geometry.collider.vertices, geometry.collider.indices).setFriction(0.3)),
+      );
+    }
+    loaded.set(ref.key, { ...ref, objects, colliders });
   }
 
   function detach(tile: LoadedTile): void {
@@ -133,7 +150,7 @@ export async function createCityWorld(physics: RAPIER.World): Promise<GameWorld>
       scene.remove(object);
       object.geometry.dispose();
     }
-    if (tile.collider) physics.removeCollider(tile.collider, false);
+    for (const collider of tile.colliders) physics.removeCollider(collider, false);
     loaded.delete(tile.key);
   }
 
@@ -151,7 +168,7 @@ export async function createCityWorld(physics: RAPIER.World): Promise<GameWorld>
     for (const tile of staleTiles(x, z, UNLOAD_RADIUS, [...loaded.values()])) detach(tile);
   }
 
-  // Açılışta aracın çevresi hazır olana kadar bekle; araç boş bir zeminde başlamasın.
+  // Açılışta aracın çevresi hazır olana kadar bekle: zemin karolarla geldiği için araç boşluğa düşmesin.
   const { spawn } = manifest;
   const nearby = wantedTiles(spawn.x, spawn.z, 1, available).map((tile) => tile.key);
   await new Promise<void>((resolve) => {
@@ -167,7 +184,7 @@ export async function createCityWorld(physics: RAPIER.World): Promise<GameWorld>
   return {
     scene,
     spawn: {
-      position: { x: spawn.x, y: 1, z: spawn.z },
+      position: { x: spawn.x, y: spawn.y + 1, z: spawn.z },
       rotation: { x: 0, y: Math.sin(spawn.yaw / 2), z: 0, w: Math.cos(spawn.yaw / 2) },
     },
     afterStep() {},

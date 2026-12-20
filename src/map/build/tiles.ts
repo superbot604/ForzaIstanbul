@@ -1,5 +1,5 @@
 import {
-  TILE_FORMAT_VERSION, TILE_SIZE, TILE_UNIT, tileIndex, tileKey,
+  TILE_FORMAT_VERSION, TILE_SIZE, TILE_UNIT, encodeHeights, tileIndex, tileKey,
   type Coords, type MapManifest, type Tile,
 } from '../tileFormat.ts';
 import { seaPolygons } from './coastline.ts';
@@ -8,6 +8,11 @@ import {
   type Point, type Rect,
 } from './geometry.ts';
 import { stableUnit, type MapFeatures, type RoadFeature } from './osm.ts';
+import {
+  applySea, carveRoads, createHeightGrid, flatGrid, removeSpikes, sampleGrid, smoothGrid, tileHeights,
+  type DemGrid, type HeightGrid,
+} from './terrain.ts';
+import { createProjection } from '../projection.ts';
 
 export interface BuildOptions {
   name: string;
@@ -17,6 +22,8 @@ export interface BuildOptions {
   dataDate: string;
   /** Başlangıç için tercih edilen cadde adı. */
   spawnRoad?: string;
+  /** Ham yükseklik verisi. Verilmezse zemin düz kalır. */
+  dem?: DemGrid;
 }
 
 export interface BuiltMap {
@@ -47,7 +54,7 @@ function encodeRing(points: readonly Point[], originX: number, originZ: number):
   return coords;
 }
 
-function pickSpawn(roads: readonly RoadFeature[], region: Rect, preferred?: string): MapManifest['spawn'] {
+function pickSpawn(roads: readonly RoadFeature[], region: Rect, preferred?: string): Omit<MapManifest['spawn'], 'y'> {
   const inside = (p: Point) => p[0] > region.minX + 50 && p[0] < region.maxX - 50 && p[1] > region.minZ + 50 && p[1] < region.maxZ - 50;
   const rank = (road: RoadFeature) =>
     (road.name === preferred ? 1e6 : 0) +
@@ -84,8 +91,19 @@ export function buildTiles(features: MapFeatures, options: BuildOptions): BuiltM
   const maxZ = tileIndex(region.maxZ - 1e-6);
 
   const sea = seaPolygons(features.coastlines, region);
+  const tileRange = { minX, minZ, maxX, maxZ };
+  // Yükseklik: ham veri yumuşatılır, yollara oturtulur, deniz ve kıyı düzeltilir.
+  const DEM_SMOOTHING = 18;
+  let heights: HeightGrid = options.dem
+    ? smoothGrid(createHeightGrid(removeSpikes(options.dem), createProjection(options.origin), tileRange), DEM_SMOOTHING)
+    : flatGrid(tileRange, 2);
+  const carved = features.roads
+    .filter((road) => road.kind !== 'path')
+    .map((road) => ({ line: road.line, width: road.width, bridge: road.bridge, tunnel: road.tunnel }));
+  heights = applySea(carveRoads(heights, carved), sea);
+
   const areas = [
-    ...sea.map((ring) => ({ kind: 'water' as const, ring })),
+    ...sea.map((ring) => ({ kind: 'sea' as const, ring })),
     ...features.areas,
   ];
   const barriers = [
@@ -105,7 +123,11 @@ export function buildTiles(features: MapFeatures, options: BuildOptions): BuiltM
         maxX: Math.min(originX + TILE_SIZE, region.maxX),
         maxZ: Math.min(originZ + TILE_SIZE, region.maxZ),
       };
-      const tile: Tile = { v: TILE_FORMAT_VERSION, x: tx, z: tz, roads: [], buildings: [], areas: [], barriers: [] };
+      const tile: Tile = {
+        v: TILE_FORMAT_VERSION, x: tx, z: tz,
+        h: encodeHeights(tileHeights(heights, tx, tz)),
+        roads: [], buildings: [], areas: [], barriers: [],
+      };
 
       for (const road of features.roads) {
         for (const piece of clipPolyline(road.line, rect)) {
@@ -151,6 +173,7 @@ export function buildTiles(features: MapFeatures, options: BuildOptions): BuiltM
     }
   }
 
+  const spawn = pickSpawn(features.roads, region, options.spawnRoad);
   const manifest: MapManifest = {
     v: TILE_FORMAT_VERSION,
     name: options.name,
@@ -161,9 +184,11 @@ export function buildTiles(features: MapFeatures, options: BuildOptions): BuiltM
     maxX,
     maxZ,
     tiles: [...tiles.keys()],
-    spawn: pickSpawn(features.roads, region, options.spawnRoad),
+    spawn: { x: spawn.x, y: Math.round(sampleGrid(heights, spawn.x, spawn.z) * 100) / 100, z: spawn.z, yaw: spawn.yaw },
     dataDate: options.dataDate,
-    attribution: '© OpenStreetMap katkıda bulunanlar (ODbL)',
+    attribution: options.dem
+      ? '© OpenStreetMap katkıda bulunanlar (ODbL) · Copernicus WorldDEM-30 © DLR e.V. 2010-2014, © Airbus Defence and Space GmbH 2014-2018'
+      : '© OpenStreetMap katkıda bulunanlar (ODbL)',
   };
   return { manifest, tiles };
 }

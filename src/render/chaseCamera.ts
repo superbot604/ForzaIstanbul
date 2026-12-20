@@ -71,7 +71,7 @@ export class ChaseCamera {
     const distance = o.distance + pull * 1.2;
     this.camera.position.set(
       position.x - Math.sin(this.yaw) * distance,
-      Math.max(0.6, position.y + o.height),
+      position.y + o.height,
       position.z - Math.cos(this.yaw) * distance,
     );
     this.camera.lookAt(position.x, position.y + o.lookHeight, position.z);

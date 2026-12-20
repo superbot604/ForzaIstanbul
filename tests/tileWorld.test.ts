@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { TILE_SIZE, type Tile } from '../src/map/tileFormat';
+import {
+  HEIGHT_CELL, HEIGHT_MARGIN, HEIGHT_NODES, TILE_FORMAT_VERSION, TILE_SIZE, decodeHeights, encodeHeights, heightSampler,
+  type Tile,
+} from '../src/map/tileFormat';
 import { buildTileGeometry, type MeshData } from '../src/world/tileGeometry';
 import { staleTiles, wantedTiles } from '../src/world/tileSelection';
 
@@ -16,10 +19,25 @@ function expectConsistentWinding(mesh: MeshData): void {
   }
 }
 
+/** Karo yerel koordinatından (m) yükseklik veren işlevle karo yükseklik ızgarası üretir. */
+function heightsFrom(ground: (x: number, z: number) => number): number[] {
+  const heights = new Float32Array(HEIGHT_NODES * HEIGHT_NODES);
+  for (let j = 0; j < HEIGHT_NODES; j++) {
+    for (let i = 0; i < HEIGHT_NODES; i++) {
+      heights[j * HEIGHT_NODES + i] = ground((i - HEIGHT_MARGIN) * HEIGHT_CELL, (j - HEIGHT_MARGIN) * HEIGHT_CELL);
+    }
+  }
+  return encodeHeights(heights);
+}
+
+/** Doğuya %5, güneye %2 yükselen düz yamaç: iki eksen karışırsa testler yakalar. */
+const slope = (x: number, z: number) => 10 + 0.05 * x + 0.02 * z;
+
 const tile: Tile = {
-  v: 1,
+  v: TILE_FORMAT_VERSION,
   x: 2,
   z: -1,
+  h: heightsFrom(slope),
   roads: [
     { k: 'primary', w: 12, p: [0, 500, 1000, 500, 2560, 800] },
     { k: 'path', w: 2, p: [100, 100, 300, 300] },
@@ -29,7 +47,10 @@ const tile: Tile = {
     { p: [1000, 1000, 1200, 1000, 1200, 1100, 1000, 1100], h: 12, s: 137 },
     { p: [1500, 1500, 1800, 1500, 1800, 1600, 1600, 1600, 1600, 1800, 1500, 1800], h: 30, s: 5 },
   ],
-  areas: [{ k: 'water', p: [0, 2000, 2560, 2000, 2560, 2560, 0, 2560] }],
+  areas: [
+    { k: 'sea', p: [0, 2000, 2560, 2000, 2560, 2560, 0, 2560] },
+    { k: 'park', p: [200, 1200, 600, 1200, 600, 1700, 200, 1700] },
+  ],
   barriers: [{ p: [0, 2000, 2560, 2000], h: 0.9 }],
 };
 
@@ -37,6 +58,7 @@ describe('karo geometrisi', () => {
   const geometry = buildTileGeometry(tile, '2_-1');
   const originX = 2 * TILE_SIZE;
   const originZ = -TILE_SIZE;
+  const ground = heightSampler(tile.x, tile.z, decodeHeights(tile.h));
 
   it('her katmanı üretir ve dünya koordinatına taşır', () => {
     for (const mesh of [geometry.areas, geometry.pavements, geometry.roads, geometry.buildings]) {
@@ -51,14 +73,34 @@ describe('karo geometrisi', () => {
     expect(Math.max(...xs)).toBeCloseTo(originX + TILE_SIZE, 3);
   });
 
-  it('zemin katmanları düzdür ve yukarı bakar', () => {
+  it('zemin katmanları araziye oturur ve yukarı bakar', () => {
     for (const mesh of [geometry.areas!, geometry.pavements!, geometry.roads!]) {
       for (let i = 0; i < mesh.positions.length; i += 3) {
-        expect(mesh.positions[i + 1]).toBe(0);
-        expect(mesh.normals[i + 1]).toBe(1);
+        const above = mesh.positions[i + 1]! - ground(mesh.positions[i]!, mesh.positions[i + 2]!);
+        expect(above).toBeGreaterThan(0);
+        expect(above).toBeLessThan(0.08);
+        expect(mesh.normals[i + 1]).toBeGreaterThan(0.9);
       }
       expectConsistentWinding(mesh);
     }
+  });
+
+  it('arazi karonun tamamını kaplar ve yükseklik ızgarasını izler', () => {
+    const mesh = geometry.terrain;
+    expectConsistentWinding(mesh);
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (let i = 0; i < mesh.positions.length; i += 3) {
+      const x = mesh.positions[i]!, z = mesh.positions[i + 2]!;
+      minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+      minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
+      expect(mesh.positions[i + 1]).toBeCloseTo(ground(x, z), 3);
+    }
+    expect([minX, maxX, minZ, maxZ]).toEqual([originX, originX + TILE_SIZE, originZ, originZ + TILE_SIZE]);
+  });
+
+  it('deniz yüzeyi sıfır yüksekliktedir', () => {
+    const mesh = geometry.sea!;
+    for (let i = 0; i < mesh.positions.length; i += 3) expect(mesh.positions[i + 1]).toBe(0);
   });
 
   it('bina duvarları dışa, çatılar yukarı bakar', () => {
@@ -73,30 +115,41 @@ describe('karo geometrisi', () => {
       expect(outward).toBeGreaterThan(0);
     }
     const heights = mesh.positions.filter((_, i) => i % 3 === 1);
-    expect(Math.max(...heights)).toBe(30);
+    // L biçimli binanın köşelerinde zemin 20,5..22,2 m. Çatı, bu aralığın ortasından 30 m yukarıdadır.
+    expect(Math.max(...heights)).toBeCloseTo(21.35 + 30, 3);
+    // Yamaçtaki bina en alçak köşesinin altından başlar, altında boşluk kalmaz.
+    expect(Math.min(...heights)).toBeLessThan(ground(originX + 100, originZ + 100));
   });
 
   it('yolun genişliği korunur', () => {
     const mesh = buildTileGeometry({ ...tile, roads: [tile.roads[0]!] }, '2_-1').roads!;
-    // Cadde z = 50 m çizgisinde başlar: ilk iki nokta orta çizginin iki yanında 6 m uzaktadır.
+    // Cadde z = 50 m çizgisinde başlar. Geniş yolun enine üç noktası vardır: sol kenar, orta, sağ kenar.
     const z0 = mesh.positions[2]! - originZ;
-    const z1 = mesh.positions[5]! - originZ;
+    const z1 = mesh.positions[8]! - originZ;
+    expect(mesh.positions[5]! - originZ).toBeCloseTo(50, 3);
     expect(Math.abs(z0 - z1)).toBeCloseTo(12, 3);
     expect((z0 + z1) / 2).toBeCloseTo(50, 3);
   });
 
-  it('çarpışma ağı binaları ve bariyerleri kapsar, yüksekliği sınırlıdır', () => {
+  it('çarpışma ağı binaları ve bariyerleri kapsar, zeminden az yükselir', () => {
     const collider = geometry.collider!;
-    // 4 + 6 bina kenarı ve 1 bariyer parçası; her biri 2 üçgen.
-    expect(collider.indices.length).toBe((4 + 6 + 1) * 6);
-    const heights = collider.vertices.filter((_, i) => i % 3 === 1);
-    expect(Math.max(...heights)).toBeLessThanOrEqual(6);
-    expect(Math.min(...heights)).toBe(0);
+    expect(collider.indices.length % 6).toBe(0);
+    // 4 + 6 bina kenarı; bariyer araziyi izlesin diye parçalara bölünür.
+    expect(collider.indices.length / 6).toBeGreaterThan(4 + 6);
+    for (let i = 0; i < collider.vertices.length; i += 3) {
+      const above = collider.vertices[i + 1]! - ground(collider.vertices[i]!, collider.vertices[i + 2]!);
+      expect(above).toBeLessThanOrEqual(8);
+      expect(above).toBeGreaterThan(-4);
+    }
   });
 
-  it('boş karoda hiçbir şey üretmez', () => {
-    const empty = buildTileGeometry({ v: 1, x: 0, z: 0, roads: [], buildings: [], areas: [], barriers: [] }, '0_0');
-    expect(empty).toMatchObject({ areas: null, pavements: null, roads: null, buildings: null, collider: null });
+  it('boş karoda yalnızca arazi üretir', () => {
+    const empty = buildTileGeometry(
+      { v: TILE_FORMAT_VERSION, x: 0, z: 0, h: heightsFrom(() => 3), roads: [], buildings: [], areas: [], barriers: [] },
+      '0_0',
+    );
+    expect(empty).toMatchObject({ sea: null, areas: null, pavements: null, roads: null, buildings: null, collider: null });
+    expect(empty.terrain.indices.length).toBeGreaterThan(0);
   });
 });
 
@@ -131,20 +184,68 @@ describe('karo seçimi', () => {
 });
 
 describe('karo çarpışması', () => {
-  it('araç binaya çarpınca durur, içinden geçmez', async () => {
+  async function physics() {
     const { createPhysicsWorld, initPhysics, RAPIER } = await import('../src/physics/world');
     const { Vehicle } = await import('../src/vehicle/vehicle');
     const { NEUTRAL_INPUT } = await import('../src/input/input');
     await initPhysics();
     const world = createPhysicsWorld(1 / 60);
-    world.createCollider(RAPIER.ColliderDesc.cuboid(2000, 1, 2000).setTranslation(0, -1, 0).setFriction(1));
-    const collider = buildTileGeometry(tile, '2_-1').collider!;
-    world.createCollider(RAPIER.ColliderDesc.trimesh(collider.vertices, collider.indices));
+    const addTile = (source: Tile) => {
+      const geometry = buildTileGeometry(source, `${source.x}_${source.z}`);
+      const { cells, heights } = geometry.terrainCollider;
+      world.createCollider(
+        RAPIER.ColliderDesc.heightfield(cells, cells, heights, { x: TILE_SIZE, y: 1, z: TILE_SIZE })
+          .setTranslation(geometry.centerX, 0, geometry.centerZ)
+          .setFriction(1),
+      );
+      if (geometry.collider) world.createCollider(RAPIER.ColliderDesc.trimesh(geometry.collider.vertices, geometry.collider.indices));
+      return geometry;
+    };
+    return { world, RAPIER, Vehicle, NEUTRAL_INPUT, addTile };
+  }
+
+  it('fizik zemini, çizilen araziyle aynı yüksekliktedir', async () => {
+    const { world, RAPIER, addTile } = await physics();
+    addTile(tile);
+    world.step();
+    const ground = heightSampler(tile.x, tile.z, decodeHeights(tile.h));
+    for (const [dx, dz] of [[10, 10], [200, 30], [30, 200], [128, 128], [250, 250]] as const) {
+      const x = tile.x * TILE_SIZE + dx;
+      const z = tile.z * TILE_SIZE + dz;
+      const hit = world.castRay(new RAPIER.Ray({ x, y: 200, z }, { x: 0, y: -1, z: 0 }), 400, true);
+      expect(hit).not.toBeNull();
+      expect(200 - hit!.timeOfImpact).toBeCloseTo(ground(x, z), 2);
+    }
+  });
+
+  it('araç yokuşu çıkar ve zeminde kalır', async () => {
+    const { world, Vehicle, NEUTRAL_INPUT, addTile } = await physics();
+    // Güneye doğru %8 yokuş.
+    const hill: Tile = { v: TILE_FORMAT_VERSION, x: 0, z: 0, h: heightsFrom((_, z) => 5 + 0.08 * z), roads: [], buildings: [], areas: [], barriers: [] };
+    addTile(hill);
+    const vehicle = new Vehicle(world, { position: { x: 128, y: 5 + 0.08 * 20 + 1, z: 20 }, rotation: { x: 0, y: 0, z: 0, w: 1 } });
+    for (let i = 0; i < 6 * 60; i++) {
+      vehicle.update({ ...NEUTRAL_INPUT, throttle: 1 }, 1 / 60);
+      world.step();
+    }
+    const { position } = vehicle.pose();
+    expect(position.z).toBeGreaterThan(80);
+    expect(position.z).toBeLessThan(TILE_SIZE);
+    const clearance = position.y - (5 + 0.08 * position.z);
+    expect(clearance).toBeGreaterThan(0.2);
+    expect(clearance).toBeLessThan(1.2);
+    expect(Math.abs(position.x - 128)).toBeLessThan(1);
+  });
+
+  it('araç binaya çarpınca durur, içinden geçmez', async () => {
+    const { world, Vehicle, NEUTRAL_INPUT, addTile } = await physics();
+    const flat: Tile = { ...tile, h: heightsFrom(() => 3) };
+    addTile(flat);
 
     // İlk binanın (z: 100..110 m) 60 m kuzeyinden, binaya doğru tam gaz.
     const x = 2 * TILE_SIZE + 110;
     const wallZ = -TILE_SIZE + 100;
-    const vehicle = new Vehicle(world, { position: { x, y: 1, z: wallZ - 60 }, rotation: { x: 0, y: 0, z: 0, w: 1 } });
+    const vehicle = new Vehicle(world, { position: { x, y: 4, z: wallZ - 60 }, rotation: { x: 0, y: 0, z: 0, w: 1 } });
     let fastest = 0;
     for (let i = 0; i < 8 * 60; i++) {
       vehicle.update({ ...NEUTRAL_INPUT, throttle: 1 }, 1 / 60);

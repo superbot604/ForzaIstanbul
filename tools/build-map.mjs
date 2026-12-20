@@ -13,6 +13,10 @@ import { buildTiles } from '../src/map/build/tiles.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const rawDir = join(root, 'data', 'osm');
+const demFile = join(root, 'data', 'dem', 'dem.json');
+// Copernicus GLO-30 yükseklik modeli (30 m), bulut için düzenlenmiş GeoTIFF.
+const DEM_URL =
+  'https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N41_00_E029_00_DEM/Copernicus_DSM_COG_10_N41_00_E029_00_DEM.tif';
 const outDir = join(root, 'public', 'map');
 
 /** Pilot bölge: Beşiktaş–Ortaköy sahil hattı. */
@@ -47,6 +51,34 @@ async function fetchRaw() {
     }
   }
   writeFileSync(join(rawDir, 'fetched.txt'), new Date().toISOString().slice(0, 10));
+  await fetchDem();
+}
+
+/** Bölgeyi payıyla kaplayan yükseklik penceresini indirir; dosyanın yalnızca gereken kısmı okunur. */
+async function fetchDem() {
+  const { fromUrl } = await import('geotiff');
+  const image = await (await fromUrl(DEM_URL)).getImage();
+  const [west, south, east, north] = image.getBoundingBox();
+  const width = image.getWidth();
+  const height = image.getHeight();
+  // Karolar bölge sınırından taşar; pay bunu ve yumuşatmayı karşılar.
+  const PAD = 0.006;
+  const column = (lon) => Math.min(width, Math.max(0, Math.floor(((lon - west) / (east - west)) * width)));
+  const row = (lat) => Math.min(height, Math.max(0, Math.floor(((north - lat) / (north - south)) * height)));
+  const window = [column(REGION.west - PAD), row(REGION.north + PAD), column(REGION.east + PAD) + 1, row(REGION.south - PAD) + 1];
+  const raster = await image.readRasters({ window });
+  const dem = {
+    west: west + (window[0] / width) * (east - west),
+    east: west + (window[2] / width) * (east - west),
+    north: north - (window[1] / height) * (north - south),
+    south: north - (window[3] / height) * (north - south),
+    width: raster.width,
+    height: raster.height,
+    data: Array.from(raster[0], (value) => Math.round(value * 100) / 100),
+  };
+  mkdirSync(dirname(demFile), { recursive: true });
+  writeFileSync(demFile, JSON.stringify(dem));
+  console.log(`yükseklik indirildi: ${dem.width} × ${dem.height} nokta`);
 }
 
 function build() {
@@ -81,6 +113,13 @@ function build() {
     dataDate = statSync(join(rawDir, files[0])).mtime.toISOString().slice(0, 10);
   }
 
+  let dem;
+  try {
+    dem = JSON.parse(readFileSync(demFile, 'utf8'));
+  } catch {
+    console.warn('Yükseklik verisi yok; zemin düz derlenecek. `npm run map:fetch` ikisini de indirir.');
+  }
+
   const features = extractFeatures(elements, projection);
   const { manifest, tiles } = buildTiles(features, {
     name: REGION.name,
@@ -88,6 +127,7 @@ function build() {
     region: { minX, minZ, maxX, maxZ },
     dataDate,
     spawnRoad: REGION.spawnRoad,
+    dem,
   });
 
   rmSync(outDir, { recursive: true, force: true });
@@ -105,11 +145,12 @@ function build() {
     `${tiles.size} karo, ${(bytes / 1024).toFixed(0)} kB: ${count((t) => t.roads)} yol parçası, ` +
       `${count((t) => t.buildings)} bina, ${count((t) => t.areas)} alan, ${count((t) => t.barriers)} bariyer`,
   );
-  console.log(`başlangıç: x ${manifest.spawn.x}, z ${manifest.spawn.z}, yön ${manifest.spawn.yaw} rad`);
+  console.log(`başlangıç: x ${manifest.spawn.x}, y ${manifest.spawn.y}, z ${manifest.spawn.z}, yön ${manifest.spawn.yaw} rad`);
 }
 
 const command = process.argv[2];
 if (command === 'fetch') await fetchRaw();
+else if (command === 'dem') await fetchDem();
 else if (command === 'build') build();
 else {
   console.error('Kullanım: node tools/build-map.mjs fetch | build');

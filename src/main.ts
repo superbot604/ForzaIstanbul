@@ -161,7 +161,7 @@ async function start(): Promise<void> {
     physics.step();
 
     // Araç pistten düşerse başlangıca döner.
-    if (vehicle.body.translation().y < -20) {
+    if (vehicle.body.translation().y < -30) {
       vehicle.place(world.spawn);
       teleported();
     } else {

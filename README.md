@@ -13,6 +13,7 @@ npm test           # birim testler
 npm run build      # statik çıktı: dist
 npm run smoke      # derlenmiş oyunu iki çizim yolunda açıp aracı süren duman testi
 npm run map:fetch  # pilot bölgenin OpenStreetMap verisini indirir (data/osm/, depoya girmez)
+npm run map:dem    # pilot bölgenin yükseklik verisini indirir (data/dem/, depoya girmez)
 npm run map:build  # indirilen veriden public/map/ altındaki harita karolarını üretir
 ```
 
@@ -32,10 +33,17 @@ Oyun, Beşiktaş–Ortaköy sahil hattının (yaklaşık 2 km × 2 km) gerçek s
 Harita çevrimdışı derlenir: `tools/build-map.mjs` OpenStreetMap verisini 256 m'lik karolara böler
 (`public/map/`). Tarayıcı ham veriyi görmez; araç ilerledikçe çevredeki karoları indirir, bir işçi iş
 parçacığında geometriye çevirir ve geride kalanları bellekten atar. Karolar depoya girer, ham veri
-girmez. Bölgeyi büyütmek için `tools/build-map.mjs` içindeki sınırı genişletip iki komutu yeniden
+girmez. Bölgeyi büyütmek için `tools/build-map.mjs` içindeki sınırı genişletip üç komutu yeniden
 çalıştırmak yeterlidir.
 
-Şimdilik zemin düzdür; yükseklik, köprü ve tüneller Faz 2'nin ikinci adımıdır.
+Arazi yüksekliği Copernicus GLO-30 verisinden gelir (30 m aralıklı). Her karo 4 m aralıklı bir
+yükseklik ızgarası taşır; arazi, yollar, kaldırımlar ve alanlar bu ızgaraya oturur, binalar yamaçta
+en alçak köşelerinin altından başlar. Derleme sırasında arazi yolların altında enine düzlenir, böylece
+yol yamaçta yana yatmaz. Fizik zemini aynı ızgaradan kurulur.
+
+Bilinen sınırlar: kaynak bir yüzey modelidir (bina ve ağaç tepelerini de ölçer), bu yüzden sık yapılı
+yerlerde zemin gerçeğinden birkaç metre yüksek çıkabilir. Köprüler şimdilik iki ucu arasında dolgu,
+tüneller yüzeyde koyu renkli yoldur; gerçek köprü ve tünel geometrisi Faz 2'nin sonraki adımıdır.
 
 ## Kontroller
 
@@ -78,7 +86,7 @@ gibi sınırları denetler; ayar bu sınırların dışına çıkarsa test kalı
 |---|---|---|---|
 | 0. Temel | Çalışan boş iskelet | Boş sahne iki çizim yolunda açılıyor ve yayında | Tamamlandı |
 | 1. Sürüş prototipi | Sürüş hissini bulmak | Test pistinde araç 60 karede sürülüyor, his onaylı | Sürüyor (his onayı bekliyor) |
-| 2. Harita hattı | Gerçek İstanbul'da sürmek | Pilot bölge 50 ms'yi aşan takılma olmadan sürülüyor | Sürüyor (düz zeminde sokaklar hazır; sırada yükseklik) |
+| 2. Harita hattı | Gerçek İstanbul'da sürmek | Pilot bölge 50 ms'yi aşan takılma olmadan sürülüyor | Sürüyor (sokaklar ve yükseklik hazır; sırada köprü, tünel ve takılma ölçümü) |
 | 3. Görsel dilim | Hedef kaliteyi göstermek | Pilot bölge Yüksek ayarda bütçeler içinde | |
 | 4. Oyun döngüsü | Oynanacak bir oyun | 30 dakikalık kesintisiz oynanış | |
 | 5. İçerik | Dünyayı büyütmek | Bölgeler arası kesintisiz geçiş | |

@@ -1,5 +1,5 @@
 {
- "v": 1,
+ "v": 2,
  "name": "Beşiktaş–Ortaköy",
  "origin": {
   "lat": 41.048,
@@ -94,9 +94,10 @@
  ],
  "spawn": {
   "x": 518.79,
+  "y": 20.56,
   "z": 158.46,
   "yaw": 2.066
  },
  "dataDate": "2026-12-20",
- "attribution": "© OpenStreetMap katkıda bulunanlar (ODbL)"
+ "attribution": "© OpenStreetMap katkıda bulunanlar (ODbL) · Copernicus WorldDEM-30 © DLR e.V. 2010-2014, © Airbus Defence and Space GmbH 2014-2018"
 }
