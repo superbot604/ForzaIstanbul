@@ -7,7 +7,7 @@ kaydedilir. Başka oyunlara ait varlıklar ve gerçek marka, logo ya da araç ad
 | Varlık | Tür | Kaynak | Lisans | Atıf metni | Eklenme |
 |---|---|---|---|---|---|
 | Yer tutucu araç gövdesi ve test pisti (kodla üretilir, dosya yok) | Model | Özgün | Proje lisansı | Yok | Faz 1 |
-| Harita verisi (henüz depoda veri yok) | Veri | [OpenStreetMap](https://www.openstreetmap.org/copyright) | ODbL 1.0 | © OpenStreetMap katkıda bulunanlar | Faz 2'de |
+| Harita karoları (`public/map/`): Beşiktaş–Ortaköy yol, bina, su ve yeşil alan verisi | Veri | [OpenStreetMap](https://www.openstreetmap.org/copyright), 2026-12-20 | ODbL 1.0 | © OpenStreetMap katkıda bulunanlar | Faz 2 |
 
 ## Kod bağımlılıkları
 

@@ -1,0 +1,22 @@
+import type * as THREE from 'three/webgpu';
+import type { Pose } from '../vehicle/vehicle';
+
+/** Oyunun içinde sürülen dünya: test pisti ya da şehir. */
+export interface GameWorld {
+  scene: THREE.Scene;
+  /** Aracın başlangıç duruşu. */
+  spawn: Pose;
+  /** Her sabit adımdan sonra çağrılır. */
+  afterStep(): void;
+  /**
+   * Her çizimden önce çağrılır.
+   * @param alpha iki fizik adımı arasındaki oran
+   * @param focus aracın çizimdeki konumu
+   * @param velocity aracın hızı (m/s)
+   */
+  beforeRender(alpha: number, focus: THREE.Vector3, velocity: { x: number; z: number }): void;
+  /** Göstergeye eklenecek satır; yoksa boş. */
+  status(): string;
+  /** Yüklü karo sayısı; karo kullanmayan dünyada 0. */
+  tileCount(): number;
+}

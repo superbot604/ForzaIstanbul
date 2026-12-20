@@ -10,7 +10,9 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "smoke": "node tools/smoke.mjs"
+    "smoke": "node tools/smoke.mjs",
+    "map:fetch": "node tools/build-map.mjs fetch",
+    "map:build": "node tools/build-map.mjs build"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "0.21.0",

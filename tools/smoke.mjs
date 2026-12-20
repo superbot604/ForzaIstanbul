@@ -20,8 +20,9 @@ const browser = await chromium.launch({
 });
 
 const cases = [
-  { name: 'otomatik', query: '', expect: null },
-  { name: 'webgl-zorla', query: '?renderer=webgl', expect: 'webgl2' },
+  { name: 'otomatik', query: '', expect: null, tiles: true },
+  { name: 'webgl-zorla', query: '?renderer=webgl', expect: 'webgl2', tiles: true },
+  { name: 'test-pisti', query: '?renderer=webgl&world=test', expect: 'webgl2', tiles: false },
 ];
 
 let failed = false;
@@ -61,6 +62,9 @@ try {
         throw new Error(`beklenen çizim yolu ${testCase.expect}, gelen ${state.backend}`);
       }
 
+      // Şehirde harita karoları yüklenmiş olmalı.
+      if (testCase.tiles && !(state.tiles > 0)) throw new Error('harita karosu yüklenmedi');
+
       // Sürüş: gaza basılınca araç hızlanmalı.
       await page.keyboard.down('KeyW');
       await page.waitForFunction(() => window.__race.speedKmh > 15, null, { timeout: 60_000 });
@@ -79,7 +83,7 @@ try {
       if (shotsDir) await page.screenshot({ path: join(shotsDir, `${testCase.name}.png`) });
 
       const note = state.fellBack ? ' (WebGPU cihazı kayboldu, WebGL 2 yedeğine düşüldü)' : '';
-      console.log(`GEÇTİ  ${testCase.name}: çizim yolu ${state.backend}${note}, ${state.frames} kare, ${state.steps} adım, ${colors} renk, gazla ${speed.toFixed(0)} km/sa`);
+      console.log(`GEÇTİ  ${testCase.name}: çizim yolu ${state.backend}${note}, ${state.frames} kare, ${state.steps} adım, ${colors} renk, gazla ${speed.toFixed(0)} km/sa, ${state.tiles} karo`);
     } catch (error) {
       failed = true;
       console.error(`KALDI  ${testCase.name}: ${error.message}`);

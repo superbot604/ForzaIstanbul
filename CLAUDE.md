@@ -25,4 +25,9 @@ Bu depo tek bir oyun içerir: İstanbul'da geçen, tarayıcıda çalışan açı
 - Fizik Rapier ile yapılır ve çizimden bağımsızdır: `src/vehicle/vehicle.ts`, `src/vehicle/drive.ts`,
   `src/world/trackLayout.ts` ve `src/world/trackPhysics.ts` Three.js içe aktarmaz, böylece Node'da test edilir.
 - Araç yerel ekseni: +Z ileri, +Y yukarı, -X sağ. Araç sayıları yalnızca `src/config/vehicle.ts` içinde durur.
+- Dünya ekseni: +X doğu, +Z güney, +Y yukarı; birim metre. Harita `tools/build-map.mjs` ile çevrimdışı
+  derlenir; karo biçimi `src/map/tileFormat.ts` içindedir. `public/map/` elle düzenlenmez, yeniden üretilir.
+- `src/map/` ve karo geometrisi Node'dan da çalıştığı için kendi aralarındaki içe aktarmalarda `.ts`
+  uzantısını yazar.
+- Zemin katmanları (alan, kaldırım, yol) derinlik sınaması olmadan, `renderOrder` sırasıyla boyanır.
 - Yol haritası ve fazların çıkış ölçütleri `README.md` içindedir.

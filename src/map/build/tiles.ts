@@ -1,0 +1,169 @@
+import {
+  TILE_FORMAT_VERSION, TILE_SIZE, TILE_UNIT, tileIndex, tileKey,
+  type Coords, type MapManifest, type Tile,
+} from '../tileFormat.ts';
+import { seaPolygons } from './coastline.ts';
+import {
+  centroid, clipPolygon, clipPolyline, polylineLength, signedArea, simplify,
+  type Point, type Rect,
+} from './geometry.ts';
+import { stableUnit, type MapFeatures, type RoadFeature } from './osm.ts';
+
+export interface BuildOptions {
+  name: string;
+  origin: { lat: number; lon: number };
+  /** Bölgenin dünya koordinatlarındaki sınırı (m). */
+  region: Rect;
+  dataDate: string;
+  /** Başlangıç için tercih edilen cadde adı. */
+  spawnRoad?: string;
+}
+
+export interface BuiltMap {
+  manifest: MapManifest;
+  tiles: Map<string, Tile>;
+}
+
+const QUAY_HEIGHT = 0.9;
+
+/** Dünya noktalarını karo köşesine göre desimetre tam sayılarına çevirir. */
+function encode(points: readonly Point[], originX: number, originZ: number): Coords {
+  const coords: Coords = [];
+  for (const [x, z] of points) {
+    const qx = Math.round((x - originX) / TILE_UNIT);
+    const qz = Math.round((z - originZ) / TILE_UNIT);
+    // Yuvarlama sonrası üst üste binen noktaları at.
+    if (coords.length >= 2 && coords[coords.length - 2] === qx && coords[coords.length - 1] === qz) continue;
+    coords.push(qx, qz);
+  }
+  return coords;
+}
+
+/** Halkanın ilk ve son noktası yuvarlamadan sonra aynıysa sondakini atar. */
+function encodeRing(points: readonly Point[], originX: number, originZ: number): Coords {
+  const coords = encode(points, originX, originZ);
+  const n = coords.length;
+  if (n >= 4 && coords[0] === coords[n - 2] && coords[1] === coords[n - 1]) coords.length = n - 2;
+  return coords;
+}
+
+function pickSpawn(roads: readonly RoadFeature[], region: Rect, preferred?: string): MapManifest['spawn'] {
+  const inside = (p: Point) => p[0] > region.minX + 50 && p[0] < region.maxX - 50 && p[1] > region.minZ + 50 && p[1] < region.maxZ - 50;
+  const rank = (road: RoadFeature) =>
+    (road.name === preferred ? 1e6 : 0) +
+    (road.kind === 'primary' ? 1e4 : road.kind === 'secondary' ? 5e3 : 0) +
+    polylineLength(road.line);
+  const candidates = roads
+    .filter((road) => !road.tunnel && !road.bridge && road.kind !== 'pedestrian' && road.kind !== 'path')
+    .filter((road) => inside(road.line[Math.floor(road.line.length / 2)]!))
+    .sort((a, b) => rank(b) - rank(a) || a.id - b.id);
+  const road = candidates[0];
+  if (!road) return { x: (region.minX + region.maxX) / 2, z: (region.minZ + region.maxZ) / 2, yaw: 0 };
+  // Yolun ortasındaki en uzun parçanın ortası: araç şeride paralel başlar.
+  let best = 1;
+  for (let i = 1; i < road.line.length; i++) {
+    const length = (k: number) => Math.hypot(road.line[k]![0] - road.line[k - 1]![0], road.line[k]![1] - road.line[k - 1]![1]);
+    if (length(i) > length(best)) best = i;
+  }
+  const a = road.line[best - 1]!;
+  const b = road.line[best]!;
+  const round = (value: number) => Math.round(value * 100) / 100;
+  return {
+    x: round((a[0] + b[0]) / 2),
+    z: round((a[1] + b[1]) / 2),
+    yaw: Math.round(Math.atan2(b[0] - a[0], b[1] - a[1]) * 1000) / 1000,
+  };
+}
+
+/** Özellikleri 256 m'lik karolara böler. Aynı girdi her zaman aynı çıktıyı verir. */
+export function buildTiles(features: MapFeatures, options: BuildOptions): BuiltMap {
+  const { region } = options;
+  const minX = tileIndex(region.minX);
+  const minZ = tileIndex(region.minZ);
+  const maxX = tileIndex(region.maxX - 1e-6);
+  const maxZ = tileIndex(region.maxZ - 1e-6);
+
+  const sea = seaPolygons(features.coastlines, region);
+  const areas = [
+    ...sea.map((ring) => ({ kind: 'water' as const, ring })),
+    ...features.areas,
+  ];
+  const barriers = [
+    ...features.coastlines.map((line) => ({ height: QUAY_HEIGHT, line })),
+    ...features.barriers,
+  ];
+
+  const tiles = new Map<string, Tile>();
+  for (let tz = minZ; tz <= maxZ; tz++) {
+    for (let tx = minX; tx <= maxX; tx++) {
+      const originX = tx * TILE_SIZE;
+      const originZ = tz * TILE_SIZE;
+      // Karo, bölge sınırının dışına taşmaz.
+      const rect: Rect = {
+        minX: Math.max(originX, region.minX),
+        minZ: Math.max(originZ, region.minZ),
+        maxX: Math.min(originX + TILE_SIZE, region.maxX),
+        maxZ: Math.min(originZ + TILE_SIZE, region.maxZ),
+      };
+      const tile: Tile = { v: TILE_FORMAT_VERSION, x: tx, z: tz, roads: [], buildings: [], areas: [], barriers: [] };
+
+      for (const road of features.roads) {
+        for (const piece of clipPolyline(road.line, rect)) {
+          const p = encode(simplify(piece, 0.25), originX, originZ);
+          if (p.length < 4) continue;
+          tile.roads.push({
+            k: road.kind,
+            w: Math.round(road.width * 10) / 10,
+            p,
+            ...(road.tunnel ? { t: 1 as const } : {}),
+            ...(road.bridge ? { b: 1 as const } : {}),
+          });
+        }
+      }
+
+      for (const building of features.buildings) {
+        const [cx, cz] = centroid(building.ring);
+        if (cx < rect.minX || cx >= rect.maxX || cz < rect.minZ || cz >= rect.maxZ) continue;
+        // Halka yönü saat yönünün tersine sabitlenir; duvar yüzleri hep dışa bakar.
+        const oriented = signedArea(building.ring) < 0 ? [...building.ring].reverse() : building.ring;
+        const p = encodeRing(oriented, originX, originZ);
+        if (p.length < 6) continue;
+        tile.buildings.push({ p, h: Math.round(building.height * 10) / 10, s: Math.floor(stableUnit(building.id) * 1000) });
+      }
+
+      for (const area of areas) {
+        const clipped = clipPolygon(area.ring, rect);
+        if (clipped.length < 3) continue;
+        const p = encodeRing(clipped, originX, originZ);
+        if (p.length >= 6) tile.areas.push({ k: area.kind, p });
+      }
+
+      for (const barrier of barriers) {
+        for (const piece of clipPolyline(barrier.line, rect)) {
+          const p = encode(simplify(piece, 0.25), originX, originZ);
+          if (p.length >= 4) tile.barriers.push({ p, h: barrier.height });
+        }
+      }
+
+      if (tile.roads.length || tile.buildings.length || tile.areas.length || tile.barriers.length) {
+        tiles.set(tileKey(tx, tz), tile);
+      }
+    }
+  }
+
+  const manifest: MapManifest = {
+    v: TILE_FORMAT_VERSION,
+    name: options.name,
+    origin: options.origin,
+    tileSize: TILE_SIZE,
+    minX,
+    minZ,
+    maxX,
+    maxZ,
+    tiles: [...tiles.keys()],
+    spawn: pickSpawn(features.roads, region, options.spawnRoad),
+    dataDate: options.dataDate,
+    attribution: '© OpenStreetMap katkıda bulunanlar (ODbL)',
+  };
+  return { manifest, tiles };
+}
