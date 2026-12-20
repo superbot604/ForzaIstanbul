@@ -61,6 +61,12 @@ try {
         throw new Error(`beklenen çizim yolu ${testCase.expect}, gelen ${state.backend}`);
       }
 
+      // Sürüş: gaza basılınca araç hızlanmalı.
+      await page.keyboard.down('KeyW');
+      await page.waitForFunction(() => window.__race.speedKmh > 15, null, { timeout: 60_000 });
+      await page.keyboard.up('KeyW');
+      const speed = await page.evaluate(() => window.__race.speedKmh);
+
       // Görüntünün gerçekten çizildiğini doğrula: sahne tek renk (boş) olmamalı.
       // Ekrandaki tuval yerine ara belleğe çizilip okunur, çünkü ekran kartı olmayan
       // makinelerde WebGPU tuvali geri okunamıyor.
@@ -73,7 +79,7 @@ try {
       if (shotsDir) await page.screenshot({ path: join(shotsDir, `${testCase.name}.png`) });
 
       const note = state.fellBack ? ' (WebGPU cihazı kayboldu, WebGL 2 yedeğine düşüldü)' : '';
-      console.log(`GEÇTİ  ${testCase.name}: çizim yolu ${state.backend}${note}, ${state.frames} kare, ${state.steps} adım, ${colors} renk`);
+      console.log(`GEÇTİ  ${testCase.name}: çizim yolu ${state.backend}${note}, ${state.frames} kare, ${state.steps} adım, ${colors} renk, gazla ${speed.toFixed(0)} km/sa`);
     } catch (error) {
       failed = true;
       console.error(`KALDI  ${testCase.name}: ${error.message}`);

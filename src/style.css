@@ -8,3 +8,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1117; col
 #error[hidden] { display: none; }
 #attribution { position: fixed; right: 8px; bottom: 6px; font-size: 11px; opacity: 0.8; }
 #attribution a { color: inherit; }
+#speed { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); display: flex; align-items: baseline;
+  gap: 8px; padding: 6px 18px; border-radius: 10px; background: rgba(13, 17, 23, 0.6);
+  font-variant-numeric: tabular-nums; pointer-events: none; }
+#speed-value { min-width: 3ch; text-align: right; font-size: 44px; font-weight: 700; line-height: 1; }
+#speed-unit { font-size: 14px; opacity: 0.8; }
+#help { position: fixed; left: 8px; bottom: 6px; font-size: 11px; opacity: 0.8; pointer-events: none; }
