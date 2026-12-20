@@ -1,0 +1,169 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { NEUTRAL_INPUT, type DriveInput } from '../src/input/input';
+import { createPhysicsWorld, initPhysics, RAPIER } from '../src/physics/world';
+import { Vehicle } from '../src/vehicle/vehicle';
+import { PROPS, SPAWN } from '../src/world/trackLayout';
+import { createTrackPhysics } from '../src/world/trackPhysics';
+
+const STEP = 1 / 60;
+
+function setup() {
+  const world = createPhysicsWorld(STEP);
+  world.createCollider(RAPIER.ColliderDesc.cuboid(5000, 1, 5000).setTranslation(0, -1, 0).setFriction(1));
+  const vehicle = new Vehicle(world, SPAWN);
+  const run = (input: Partial<DriveInput>, seconds: number, each?: () => void) => {
+    for (let i = 0; i < Math.round(seconds / STEP); i++) {
+      vehicle.update({ ...NEUTRAL_INPUT, ...input }, STEP);
+      world.step();
+      each?.();
+    }
+  };
+  /** Aracı verilen hıza (km/sa) çıkarır. */
+  const reach = (kmh: number) => {
+    for (let i = 0; i < 3000 && vehicle.speedKmh() < kmh; i++) run({ throttle: 1 }, STEP);
+  };
+  return { world, vehicle, run, reach };
+}
+
+describe('araç fiziği', () => {
+  beforeAll(() => initPhysics());
+
+  it('tekerleklerinin üstüne oturur ve yerinde durur', () => {
+    const { vehicle, run } = setup();
+    run({}, 3);
+    const { position } = vehicle.pose();
+    expect(vehicle.wheelStates().every((wheel) => wheel.grounded)).toBe(true);
+    expect(vehicle.uprightness()).toBeGreaterThan(0.999);
+    expect(Math.hypot(position.x, position.z)).toBeLessThan(0.05);
+    expect(position.y).toBeGreaterThan(0.4);
+    expect(position.y).toBeLessThan(0.8);
+  });
+
+  it('gazla +Z yönünde hızlanır ve azami hızı aşmaz', () => {
+    const { vehicle, run } = setup();
+    run({}, 1);
+    let secondsTo100 = 0;
+    run({ throttle: 1 }, 8, () => {
+      if (vehicle.speedKmh() < 100) secondsTo100 += STEP;
+    });
+    expect(secondsTo100).toBeGreaterThan(2.5);
+    expect(secondsTo100).toBeLessThan(7);
+    expect(vehicle.pose().position.z).toBeGreaterThan(50);
+    expect(Math.abs(vehicle.pose().position.x)).toBeLessThan(0.5);
+    // Tekerlekler ileri yönde döner (çizimde +X ekseni çevresinde artı).
+    expect(vehicle.wheelStates()[0]!.spin).toBeGreaterThan(0);
+
+    run({ throttle: 1 }, 25);
+    expect(vehicle.speedKmh()).toBeLessThanOrEqual(vehicle.tuning.topSpeed * 3.6);
+    expect(vehicle.speedKmh()).toBeGreaterThan(180);
+  });
+
+  it('frenle durur, basılı tutulunca geri gider', () => {
+    const { vehicle, run, reach } = setup();
+    run({}, 1);
+    reach(100);
+    const start = vehicle.pose().position.z;
+    let stopDistance = 0;
+    run({ brake: 1 }, 5, () => {
+      if (vehicle.forwardSpeed() > 0.5) stopDistance = vehicle.pose().position.z - start;
+    });
+    expect(stopDistance).toBeGreaterThan(20);
+    expect(stopDistance).toBeLessThan(70);
+    run({ brake: 1 }, 3);
+    expect(vehicle.forwardSpeed()).toBeLessThan(-3);
+    expect(-vehicle.forwardSpeed()).toBeLessThanOrEqual(vehicle.tuning.reverseTopSpeed + 0.5);
+  });
+
+  it('sağa direksiyon aracı sağa (-X) götürür', () => {
+    for (const steer of [1, -1]) {
+      const { vehicle, run, reach } = setup();
+      run({}, 1);
+      reach(50);
+      run({ throttle: 0.5, steer }, 2);
+      expect(Math.sign(vehicle.pose().position.x)).toBe(-steer);
+      expect(vehicle.wheelStates()[0]!.steering * steer).toBeLessThan(0);
+      expect(vehicle.wheelStates()[2]!.steering).toBe(0);
+    }
+  });
+
+  it('yüksek hızda sert dönüşte devrilmez', () => {
+    for (const kmh of [60, 120, 180]) {
+      const { vehicle, run, reach } = setup();
+      run({}, 1);
+      reach(kmh);
+      let lowest = 1;
+      run({ throttle: 1, steer: 1 }, 4, () => (lowest = Math.min(lowest, vehicle.uprightness())));
+      run({ steer: -1, handbrake: true }, 3, () => (lowest = Math.min(lowest, vehicle.uprightness())));
+      expect(lowest).toBeGreaterThan(0.9);
+    }
+  });
+
+  it('el freni aracı dönüşün içine savurur', () => {
+    const { vehicle, run, reach } = setup();
+    run({}, 1);
+    reach(80);
+    run({ steer: 1 }, 0.5);
+    const before = Math.abs(vehicle.body.angvel().y);
+    run({ steer: 1, handbrake: true }, 0.75);
+    expect(vehicle.body.angvel().y).toBeLessThan(0);
+    expect(Math.abs(vehicle.body.angvel().y)).toBeGreaterThan(before * 1.5);
+  });
+
+  it('ters dönen araç düzeltilir', () => {
+    const { vehicle, run } = setup();
+    vehicle.place({ position: { x: 5, y: 2, z: 5 }, rotation: { x: 0, y: 0, z: 1, w: 0 } });
+    run({}, 2);
+    expect(vehicle.uprightness()).toBeLessThan(0);
+    vehicle.recover();
+    run({}, 2);
+    expect(vehicle.uprightness()).toBeGreaterThan(0.99);
+    expect(vehicle.grounded()).toBe(true);
+    expect(vehicle.speedKmh()).toBeLessThan(1);
+  });
+});
+
+describe('test pisti', () => {
+  beforeAll(() => initPhysics());
+
+  it('araç rampadan sıçrar ve tekerleklerinin üstüne iner', () => {
+    const world = createPhysicsWorld(STEP);
+    createTrackPhysics(world);
+    // Rampanın 50 m gerisinden, rampaya doğru.
+    const vehicle = new Vehicle(world, { position: { x: 40, y: 1, z: 0 }, rotation: SPAWN.rotation });
+    let airborne = 0;
+    let highest = 0;
+    for (let i = 0; i < 8 / STEP; i++) {
+      vehicle.update({ ...NEUTRAL_INPUT, throttle: vehicle.pose().position.z < 66 ? 1 : 0 }, STEP);
+      world.step();
+      if (!vehicle.grounded()) airborne++;
+      highest = Math.max(highest, vehicle.pose().position.y);
+    }
+    expect(airborne * STEP).toBeGreaterThan(0.4);
+    expect(highest).toBeGreaterThan(1.5);
+    expect(vehicle.uprightness()).toBeGreaterThan(0.9);
+    expect(vehicle.grounded()).toBe(true);
+  });
+
+  it('koniler ve sandıklar yerinde durur, çarpınca savrulur', () => {
+    const world = createPhysicsWorld(STEP);
+    const bodies = createTrackPhysics(world);
+    expect(bodies).toHaveLength(PROPS.length);
+    for (let i = 0; i < 2 / STEP; i++) world.step();
+    bodies.forEach((body, i) => {
+      const at = body.translation();
+      const from = PROPS[i]!.position;
+      expect(Math.hypot(at.x - from.x, at.y - from.y, at.z - from.z)).toBeLessThan(0.05);
+    });
+
+    const coneIndex = PROPS.findIndex((prop) => prop.shape === 'cone');
+    const cone = PROPS[coneIndex]!.position;
+    const vehicle = new Vehicle(world, { position: { x: cone.x, y: 1, z: cone.z - 15 }, rotation: SPAWN.rotation });
+    for (let i = 0; i < 4 / STEP; i++) {
+      vehicle.update({ ...NEUTRAL_INPUT, throttle: 1 }, STEP);
+      world.step();
+    }
+    const moved = bodies[coneIndex]!.translation();
+    expect(Math.hypot(moved.x - cone.x, moved.z - cone.z)).toBeGreaterThan(1);
+    expect(vehicle.uprightness()).toBeGreaterThan(0.9);
+  });
+});

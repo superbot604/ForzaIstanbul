@@ -1,5 +1,9 @@
 import * as THREE from 'three/webgpu';
 import { FixedStepLoop } from './core/loop';
+import { PoseBuffer } from './core/poseBuffer';
+import { InputSource } from './input/input';
+import { createPhysicsWorld, initPhysics } from './physics/world';
+import { ChaseCamera } from './render/chaseCamera';
 import {
   cameFromWebGPUFallback,
   createRenderer,
@@ -7,7 +11,11 @@ import {
   webglFallbackUrl,
   type BackendName,
 } from './render/renderer';
-import { createTestScene } from './world/testScene';
+import { createCarVisual } from './vehicle/carVisual';
+import { Vehicle } from './vehicle/vehicle';
+import { createTrackVisual } from './world/testTrack';
+import { SPAWN } from './world/trackLayout';
+import { createTrackPhysics } from './world/trackPhysics';
 
 /** Otomatik testlerin okuduğu durum. Oyun mantığı buna bağlı değildir. */
 interface DebugState {
@@ -17,6 +25,8 @@ interface DebugState {
   fellBack: boolean;
   frames: number;
   steps: number;
+  /** Aracın hızı (km/sa). */
+  speedKmh: number;
   error: string | null;
   /**
    * Sahneyi küçük bir ara belleğe çizer ve içindeki farklı renk sayısını döndürür.
@@ -37,6 +47,7 @@ const state: DebugState = {
   fellBack: cameFromWebGPUFallback(location.search),
   frames: 0,
   steps: 0,
+  speedKmh: 0,
   error: null,
   probe: null,
 };
@@ -55,10 +66,29 @@ async function start(): Promise<void> {
   const hud = document.getElementById('hud');
   if (!canvas) throw new Error('Oyun tuvali bulunamadı.');
 
-  const context = await createRenderer(canvas, { forceWebGL: wantsForcedWebGL(location.search) });
+  const [context] = await Promise.all([
+    createRenderer(canvas, { forceWebGL: wantsForcedWebGL(location.search) }),
+    initPhysics(),
+  ]);
   const { renderer } = context;
-  const world = createTestScene();
   state.backend = context.backend;
+
+  const loop = new FixedStepLoop({ update, render });
+  const physics = createPhysicsWorld(loop.step);
+  const propBodies = createTrackPhysics(physics);
+  const vehicle = new Vehicle(physics, SPAWN);
+
+  const track = createTrackVisual();
+  const car = createCarVisual(vehicle.tuning);
+  track.scene.add(car.root);
+
+  const carPose = new PoseBuffer(vehicle.body);
+  const propPoses = propBodies.map((body) => new PoseBuffer(body));
+
+  const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 2000);
+  const chase = new ChaseCamera(camera);
+  const input = new InputSource();
+  const speedValue = document.getElementById('speed-value');
 
   // WebGPU cihazı kaybolursa ekran siyah kalır ama döngü çalışmaya devam eder.
   // Bunun yerine sayfayı WebGL 2 yolunda yeniden aç. WebGL 2 yolunda cihaz olmadığı için döngüye girmez.
@@ -69,7 +99,8 @@ async function start(): Promise<void> {
 
   const onResize = () => {
     context.resize();
-    world.resize(window.innerWidth / Math.max(1, window.innerHeight));
+    camera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
+    camera.updateProjectionMatrix();
   };
   window.addEventListener('resize', onResize);
   onResize();
@@ -78,7 +109,7 @@ async function start(): Promise<void> {
     const target = new THREE.RenderTarget(64, 36);
     try {
       renderer.setRenderTarget(target);
-      renderer.render(world.scene, world.camera);
+      renderer.render(track.scene, camera);
       renderer.setRenderTarget(null);
       const pixels = await renderer.readRenderTargetPixelsAsync(target, 0, 0, target.width, target.height);
       const seen = new Set<number>();
@@ -95,30 +126,66 @@ async function start(): Promise<void> {
 
   let hudTimer = 0;
   let hudFrames = 0;
+  let resetHeld = false;
 
-  const loop = new FixedStepLoop({
-    update(dt) {
-      world.update(dt);
-      state.steps++;
-    },
-    render(alpha, frameDt) {
-      world.interpolate(alpha);
-      renderer.render(world.scene, world.camera);
-      state.frames++;
+  /** Aracı ışınladıktan sonra çizimin araya kayma çizmesini önler. */
+  function teleported(): void {
+    carPose.snap();
+    chase.snap();
+  }
 
-      // Göstergeyi saniyede iki kez güncelle; her karede DOM'a yazmak gereksiz iş.
-      hudTimer += frameDt;
-      hudFrames++;
-      if (hud && hudTimer >= 0.5) {
+  function update(dt: number): void {
+    const drive = input.read();
+    // Tuş basılı tutulurken her adımda yeniden düzeltme yapılmasın.
+    if (drive.reset && !resetHeld) {
+      vehicle.recover();
+      teleported();
+    }
+    resetHeld = drive.reset;
+
+    vehicle.update(drive, dt);
+    physics.step();
+
+    // Araç pistten düşerse başlangıca döner.
+    if (vehicle.body.translation().y < -20) {
+      vehicle.place(SPAWN);
+      teleported();
+    } else {
+      carPose.capture();
+    }
+    for (const pose of propPoses) pose.capture();
+    state.steps++;
+  }
+
+  function render(alpha: number, frameDt: number): void {
+    carPose.apply(car.root, alpha);
+    car.setWheels(vehicle.wheelStates());
+    propPoses.forEach((pose, i) => {
+      const mesh = track.props[i];
+      if (mesh) pose.apply(mesh, alpha);
+    });
+
+    chase.update(car.root.position, car.root.quaternion, vehicle.forwardSpeed(), frameDt);
+    track.followSun(car.root.position);
+    renderer.render(track.scene, camera);
+    state.frames++;
+    state.speedKmh = vehicle.speedKmh();
+
+    // Göstergeleri saniyede birkaç kez güncelle; her karede DOM'a yazmak gereksiz iş.
+    hudTimer += frameDt;
+    hudFrames++;
+    if (hudTimer >= 0.25) {
+      if (speedValue) speedValue.textContent = state.speedKmh.toFixed(0);
+      if (hud) {
         const fps = hudFrames / hudTimer;
         const label =
           context.backend === 'webgpu' ? 'WebGPU' : state.fellBack ? 'WebGL 2 (WebGPU kullanılamadı)' : 'WebGL 2';
         hud.textContent = `${label}\n${fps.toFixed(0)} kare/sn`;
-        hudTimer = 0;
-        hudFrames = 0;
       }
-    },
-  });
+      hudTimer = 0;
+      hudFrames = 0;
+    }
+  }
 
   let last: number | null = null;
   await renderer.setAnimationLoop((time: number) => {

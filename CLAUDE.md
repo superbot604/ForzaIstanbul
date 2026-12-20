@@ -22,4 +22,7 @@ Bu depo tek bir oyun içerir: İstanbul'da geçen, tarayıcıda çalışan açı
 - Çizim WebGPU önceliklidir, WebGL 2 yedeklidir. Her değişiklik iki yolda da çalışmalıdır
   (`?renderer=webgl` WebGL 2 yolunu zorlar). Materyal ve efektler `three/webgpu` ve TSL ile yazılır.
 - Oyun mantığı sabit adımlı döngüde (`src/core/loop.ts`) ilerler; kare süresine bağlı mantık yazılmaz.
+- Fizik Rapier ile yapılır ve çizimden bağımsızdır: `src/vehicle/vehicle.ts`, `src/vehicle/drive.ts`,
+  `src/world/trackLayout.ts` ve `src/world/trackPhysics.ts` Three.js içe aktarmaz, böylece Node'da test edilir.
+- Araç yerel ekseni: +Z ileri, +Y yukarı, -X sağ. Araç sayıları yalnızca `src/config/vehicle.ts` içinde durur.
 - Yol haritası ve fazların çıkış ölçütleri `README.md` içindedir.
