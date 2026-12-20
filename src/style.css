@@ -1,0 +1,10 @@
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1117; color: #e6edf3;
+  font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+#game { display: block; width: 100vw; height: 100vh; }
+#hud { position: fixed; top: 8px; left: 8px; padding: 6px 10px; border-radius: 6px;
+  background: rgba(13, 17, 23, 0.7); font-variant-numeric: tabular-nums; white-space: pre; }
+#error { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px;
+  background: #0d1117; text-align: center; font-size: 16px; }
+#error[hidden] { display: none; }
+#attribution { position: fixed; right: 8px; bottom: 6px; font-size: 11px; opacity: 0.8; }
+#attribution a { color: inherit; }
