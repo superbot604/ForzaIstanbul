@@ -23,6 +23,8 @@ const cases = [
   { name: 'otomatik', query: '', expect: null, tiles: true },
   { name: 'webgl-zorla', query: '?renderer=webgl', expect: 'webgl2', tiles: true },
   { name: 'test-pisti', query: '?renderer=webgl&world=test', expect: 'webgl2', tiles: false },
+  // Yüksek kalite: ortam gölgelemesi ve bloom hattı kurulup kare çiziyor mu.
+  { name: 'yuksek-kalite', query: '?renderer=webgl&world=test&quality=high', expect: 'webgl2', tiles: false, quality: 'high' },
 ];
 
 let failed = false;
@@ -60,6 +62,10 @@ try {
 
       if (testCase.expect && state.backend !== testCase.expect) {
         throw new Error(`beklenen çizim yolu ${testCase.expect}, gelen ${state.backend}`);
+      }
+
+      if (testCase.quality && state.quality !== testCase.quality) {
+        throw new Error(`beklenen kalite ${testCase.quality}, gelen ${state.quality}`);
       }
 
       // Şehirde harita karoları yüklenmiş olmalı.

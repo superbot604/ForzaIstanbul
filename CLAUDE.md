@@ -35,4 +35,6 @@ Bu depo tek bir oyun içerir: İstanbul'da geçen, tarayıcıda çalışan açı
 - Köprü tabliyesi araziye serilmez: yüksekliği yol kaydındaki `e` alanından okunur (`heightAlongLine`),
   derinlik yazan bina ağına eklenir ve çarpışma ağına girer.
 - Ham veri (`data/osm/`, `data/dem/`) depoya girmez: `npm run map:fetch`, `npm run map:dem`, `npm run map:build`.
+- Kare `src/render/pipeline.ts` üzerinden çizilir; kalite ayarlarının sayıları yalnızca
+  `src/config/quality.ts` içinde durur. Yeni efekt bir kalite ayarına bağlanır ve Düşük ayarda kapalıdır.
 - Yol haritası ve fazların çıkış ölçütleri `README.md` içindedir.

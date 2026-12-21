@@ -11,6 +11,8 @@ import {
   webglFallbackUrl,
   type BackendName,
 } from './render/renderer';
+import { createFramePipeline } from './render/pipeline';
+import { QUALITY, initialQuality, nextQuality, type Quality } from './config/quality';
 import { createCarVisual } from './vehicle/carVisual';
 import { Vehicle } from './vehicle/vehicle';
 import { createCityWorld } from './world/cityWorld';
@@ -29,6 +31,8 @@ interface DebugState {
   steps: number;
   /** Aracın hızı (km/sa). */
   speedKmh: number;
+  /** Seçili kalite ayarı. */
+  quality: string;
   /** Aracın yüksekliği (m). */
   height: number;
   /** Yüklü harita karosu sayısı. */
@@ -56,6 +60,7 @@ const state: DebugState = {
   frames: 0,
   steps: 0,
   speedKmh: 0,
+  quality: '',
   height: 0,
   tiles: 0,
   worstFrameMs: 0,
@@ -116,8 +121,34 @@ async function start(): Promise<void> {
     chase.configure(overview ? OVERVIEW_CAMERA : {});
   });
 
+  // Kalite: K tuşu Düşük, Orta, Yüksek arasında geçer; seçim tarayıcıda saklanır.
+  const QUALITY_KEY = 'istanbul-yaris.kalite';
+  const readStored = () => {
+    try {
+      return localStorage.getItem(QUALITY_KEY);
+    } catch {
+      return null;
+    }
+  };
+  let quality: Quality = initialQuality(location.search, readStored(), context.backend);
+  let pipeline = createFramePipeline(renderer, world.scene, camera, quality);
+  state.quality = quality;
+  window.addEventListener('keydown', (event) => {
+    if (event.code !== 'KeyK' || event.repeat) return;
+    quality = nextQuality(quality);
+    state.quality = quality;
+    try {
+      localStorage.setItem(QUALITY_KEY, quality);
+    } catch {
+      // Saklama kapalıysa seçim yalnızca bu oturumda geçerlidir.
+    }
+    pipeline.dispose();
+    pipeline = createFramePipeline(renderer, world.scene, camera, quality);
+    context.resize(QUALITY[quality].maxPixelRatio);
+  });
+
   const onResize = () => {
-    context.resize();
+    context.resize(QUALITY[quality].maxPixelRatio);
     camera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
     camera.updateProjectionMatrix();
   };
@@ -210,7 +241,7 @@ async function start(): Promise<void> {
 
     chase.update(car.root.position, car.root.quaternion, vehicle.forwardSpeed(), frameDt);
     world.beforeRender(alpha, car.root.position, vehicle.body.linvel());
-    renderer.render(world.scene, camera);
+    pipeline.render();
     state.frames++;
     state.speedKmh = vehicle.speedKmh();
     state.height = vehicle.body.translation().y;
@@ -235,7 +266,7 @@ async function start(): Promise<void> {
           context.backend === 'webgpu' ? 'WebGPU' : state.fellBack ? 'WebGL 2 (WebGPU kullanılamadı)' : 'WebGL 2';
         const extra = world.status();
         hud.textContent =
-          `${label}\n${fps.toFixed(0)} kare/sn · en uzun kare ${state.worstFrameMs.toFixed(0)} ms` + (extra ? `\n${extra}` : '');
+          `${label} · ${QUALITY[quality].label}\n${fps.toFixed(0)} kare/sn · en uzun kare ${state.worstFrameMs.toFixed(0)} ms` + (extra ? `\n${extra}` : '');
       }
       hudTimer = 0;
       hudFrames = 0;

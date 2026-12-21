@@ -25,6 +25,17 @@ için `CHROMIUM_PATH`, ekran görüntüsü kaydetmek için `SMOKE_SHOTS=klasör`
 Oyun WebGPU ile açılır. WebGPU yoksa ya da cihaz çalışırken kaybolursa kendiliğinden WebGL 2'ye
 düşer. `?renderer=webgl` WebGL 2 yolunu elle zorlar. Sol üstteki gösterge etkin yolu yazar.
 
+## Kalite ayarları
+
+K tuşu Düşük, Orta ve Yüksek arasında geçer; seçim tarayıcıda saklanır, `?quality=low|medium|high`
+ile de verilebilir. Varsayılan WebGPU'da Yüksek, WebGL 2 yedeğinde Ortadır.
+
+| Ayar | Piksel oranı sınırı | Bloom | Ortam gölgelemesi |
+|---|---|---|---|
+| Düşük | 1 | Yok | Yok |
+| Orta | 1,5 | Var | Yok |
+| Yüksek | 2 | Var | Var |
+
 ## Harita
 
 Oyun, Beşiktaş–Ortaköy sahil hattının (yaklaşık 2 km × 2 km) gerçek sokaklarında açılır.
@@ -95,7 +106,7 @@ gibi sınırları denetler; ayar bu sınırların dışına çıkarsa test kalı
 | 0. Temel | Çalışan boş iskelet | Boş sahne iki çizim yolunda açılıyor ve yayında | Tamamlandı |
 | 1. Sürüş prototipi | Sürüş hissini bulmak | Test pistinde araç 60 karede sürülüyor, his onaylı | Sürüyor (his onayı bekliyor) |
 | 2. Harita hattı | Gerçek İstanbul'da sürmek | Pilot bölge 50 ms'yi aşan takılma olmadan sürülüyor | Tamamlandı (gerçek tarayıcıda en uzun kare 25 ms; tünel geometrisi tüneli olan bölgeye ertelendi) |
-| 3. Görsel dilim | Hedef kaliteyi göstermek | Pilot bölge Yüksek ayarda bütçeler içinde | Sürüyor (ışık ve gökyüzü hazır; sırada post-processing ve kalite ayarları) |
+| 3. Görsel dilim | Hedef kaliteyi göstermek | Pilot bölge Yüksek ayarda bütçeler içinde | Sürüyor (ışık, gökyüzü, post-processing ve kalite ayarları hazır; sırada araç) |
 | 4. Oyun döngüsü | Oynanacak bir oyun | 30 dakikalık kesintisiz oynanış | |
 | 5. İçerik | Dünyayı büyütmek | Bölgeler arası kesintisiz geçiş | |
 | 6. Cila ve yayın | Herkese açmak | Üç tarayıcıda bütçeler tutuyor | |

@@ -10,7 +10,8 @@ export interface RenderContext {
    * WebGL 2 yolunda hiç çözülmez.
    */
   deviceLost: Promise<string>;
-  resize(): void;
+  /** Tuvali pencereye sığdırır. `maxPixelRatio` verilirse piksel oranının üst sınırı değişir. */
+  resize(maxPixelRatio?: number): void;
 }
 
 interface LostInfo {
@@ -67,9 +68,11 @@ export async function createRenderer(
     ? lost.then((info) => info.message || info.reason || 'bilinmeyen neden')
     : new Promise<string>(() => {});
 
-  const resize = () => {
-    // Yüksek yoğunluklu ekranlarda piksel sayısını sınırla; ileride kalite ayarına bağlanacak.
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  // Yüksek yoğunluklu ekranlarda piksel sayısı kalite ayarına göre sınırlanır.
+  let pixelRatioLimit = 2;
+  const resize = (maxPixelRatio?: number) => {
+    if (maxPixelRatio !== undefined) pixelRatioLimit = maxPixelRatio;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, pixelRatioLimit));
     renderer.setSize(window.innerWidth, window.innerHeight, false);
   };
   resize();
