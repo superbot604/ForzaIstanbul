@@ -3,7 +3,7 @@ import { FixedStepLoop } from './core/loop';
 import { PoseBuffer } from './core/poseBuffer';
 import { InputSource } from './input/input';
 import { createPhysicsWorld, initPhysics } from './physics/world';
-import { ChaseCamera, OVERVIEW_CAMERA } from './render/chaseCamera';
+import { ChaseCamera, OVERVIEW_CAMERA, SHOWCASE_CAMERA } from './render/chaseCamera';
 import {
   cameFromWebGPUFallback,
   createRenderer,
@@ -113,12 +113,18 @@ async function start(): Promise<void> {
     location.replace(webglFallbackUrl(location.href));
   });
 
-  // C tuşu takip kamerası ile kuşbakışı arasında geçer.
-  let overview = false;
+  // C tuşu kamera görünümleri arasında geçer: takip, yakın çekim (aracı önden ve yandan gösterir), kuşbakışı.
+  const views = [{}, SHOWCASE_CAMERA, OVERVIEW_CAMERA];
+  let view = 0;
+  // `?cam=açı,uzaklık,yükseklik` (derece, metre): ekran görüntüsü için sabit bir bakış açısı verir.
+  const cam = new URLSearchParams(location.search).get('cam')?.split(',').map(Number) ?? [];
+  if (cam.length === 3 && cam.every(Number.isFinite)) {
+    chase.configure({ yawOffset: (cam[0]! * Math.PI) / 180, distance: cam[1]!, height: cam[2]!, lookHeight: 0.1, speedFov: 0 });
+  }
   window.addEventListener('keydown', (event) => {
     if (event.code !== 'KeyC' || event.repeat) return;
-    overview = !overview;
-    chase.configure(overview ? OVERVIEW_CAMERA : {});
+    view = (view + 1) % views.length;
+    chase.configure(views[view]);
   });
 
   // Kalite: K tuşu Düşük, Orta, Yüksek arasında geçer; seçim tarayıcıda saklanır.
