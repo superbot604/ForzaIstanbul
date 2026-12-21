@@ -22,8 +22,8 @@ const browser = await chromium.launch({
 const cases = [
   { name: 'otomatik', query: '', expect: null, tiles: true },
   { name: 'webgl-zorla', query: '?renderer=webgl', expect: 'webgl2', tiles: true },
-  // Etkinlik: zamana karşı deneme geri sayımdan sonra başlıyor mu.
-  { name: 'etkinlik', query: '?renderer=webgl&quality=low&event=sahil', expect: 'webgl2', tiles: true, event: 'sahil' },
+  // Etkinlik: rakipli yarış geri sayımdan sonra başlıyor, rakipler sahnede mi.
+  { name: 'etkinlik', query: '?renderer=webgl&quality=low&event=inis', expect: 'webgl2', tiles: true, event: 'inis', rivals: 4 },
   { name: 'test-pisti', query: '?renderer=webgl&world=test', expect: 'webgl2', tiles: false },
   // Yüksek kalite: ortam gölgelemesi ve bloom hattı kurulup kare çiziyor mu.
   { name: 'yuksek-kalite', query: '?renderer=webgl&world=test&quality=high', expect: 'webgl2', tiles: false, quality: 'high' },
@@ -86,6 +86,8 @@ try {
         await page.waitForFunction(() => window.__race.event?.phase === 'running', null, { timeout: 120_000 });
         const event = await page.evaluate(() => window.__race.event);
         if (event.id !== testCase.event) throw new Error(`beklenen etkinlik ${testCase.event}, gelen ${event.id}`);
+        const rivals = await page.evaluate(() => window.__race.rivals);
+        if (testCase.rivals !== undefined && rivals !== testCase.rivals) throw new Error(`beklenen rakip ${testCase.rivals}, gelen ${rivals}`);
       }
 
       // Sürüş: gaza basılınca araç hızlanmalı.

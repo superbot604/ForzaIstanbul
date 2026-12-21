@@ -120,6 +120,10 @@ Sütunun altındaki halkaya girip **Enter** (oyun kolunda X) ile etkinlik başla
   beyaz kapı ondan sonraki, yeşil kapı bitiştir. Süre altın, gümüş ve bronz hedeflerle karşılaştırılır;
   en iyi süre tarayıcıda saklanır.
 - Pilot bölgede üç deneme var: Sahil Yolu, Barbaros Tırmanışı, Palanga Yokuşu.
+- **Sprint ve tur yarışı:** kırmızı ışık sütunlarından başlar; dört rakiple birlikte, en arkadan kalkılır.
+  Sprint A'dan B'ye, tur yarışı kapalı pistte üç turdur. Madalya ilk üç sıraya verilir. Pilot bölgede
+  Dereboyu Sprinti, Bulvar İnişi ve Beşiktaş Turu var. Rakipler fizik motoru kullanmaz: rotayı izler,
+  virajdan önce frenler, yavaş aracın yanından geçer (`src/game/rivals.ts`); oyuncu onlara çarpabilir.
 - **Hız noktası:** mor kapıdan (küçük haritada mor nokta) serbest dolaşımda, iki yönden de geçilebilir;
   geçiş hızı altın, gümüş ve bronz hedeflerle karşılaştırılır. Pilot bölgede üç nokta var: Çırağan
   Düzlüğü, Barbaros İnişi, Viyadük.
@@ -138,7 +142,7 @@ Sütunun altındaki halkaya girip **Enter** (oyun kolunda X) ile etkinlik başla
 | 1. Sürüş prototipi | Sürüş hissini bulmak | Test pistinde araç 60 karede sürülüyor, his onaylı | Sürüyor (his onayı bekliyor) |
 | 2. Harita hattı | Gerçek İstanbul'da sürmek | Pilot bölge 50 ms'yi aşan takılma olmadan sürülüyor | Tamamlandı (gerçek tarayıcıda en uzun kare 25 ms; tünel geometrisi tüneli olan bölgeye ertelendi) |
 | 3. Görsel dilim | Hedef kaliteyi göstermek | Pilot bölge Yüksek ayarda bütçeler içinde | Tamamlandı (gerçek tarayıcıda WebGPU, Yüksek ayar: ortalama 13,9 ms, yaklaşık 72 kare/sn, bütçeyi aşan kare %0,2; çatı ve ağaç dokuları, sokak lambaları ve simge yapılar Faz 5'e kaldı) |
-| 4. Oyun döngüsü | Oynanacak bir oyun | 30 dakikalık kesintisiz oynanış | Sürüyor (etkinlik altyapısı, zamana karşı denemeler, küçük harita, hız noktaları, kredi ve itibar, yerel kayıt hazır; sırada rakipler, sprint ve tur yarışı) |
+| 4. Oyun döngüsü | Oynanacak bir oyun | 30 dakikalık kesintisiz oynanış | Sürüyor (etkinlik altyapısı, zamana karşı denemeler, küçük harita, hız noktaları, kredi ve itibar, yerel kayıt, rakipler, sprint ve tur yarışı hazır; sırada garaj) |
 | 5. İçerik | Dünyayı büyütmek | Bölgeler arası kesintisiz geçiş | |
 | 6. Cila ve yayın | Herkese açmak | Üç tarayıcıda bütçeler tutuyor | |
 

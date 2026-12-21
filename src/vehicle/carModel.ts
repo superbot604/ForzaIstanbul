@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { float, hue, texture } from 'three/tsl';
 import type { VehicleTuning } from '../config/vehicle';
 
 /** Dosyadan yüklenen araç modeli; aracın yerel eksenine (+Z ileri, +Y yukarı) oturtulmuştur. */
@@ -45,6 +46,39 @@ function prepare(object: THREE.Object3D, clearcoat: number): void {
     child.material = material;
     source.dispose();
   });
+}
+
+/**
+ * Modelin başka renkte bir kopyasını verir: gövde dokusunun renk tonu çevrilir (rakip araçlar için).
+ * Geometri ve dokular paylaşılır; yalnızca malzeme kopyalanır.
+ * @param shift renk tonunun kaydırılacağı açı (rad)
+ */
+export function tintCarModel(model: CarModel, shift: number): CarModel {
+  const body = model.body.clone();
+  const tinted = new Map<THREE.Material, THREE.Material>();
+  body.traverse((child) => {
+    if (!(child instanceof THREE.Mesh)) return;
+    const source = child.material as THREE.MeshPhysicalMaterial;
+    let material = tinted.get(source);
+    if (!material) {
+      const copy = new THREE.MeshPhysicalNodeMaterial({
+        map: source.map,
+        normalMap: source.normalMap,
+        roughnessMap: source.roughnessMap,
+        metalnessMap: source.metalnessMap,
+        roughness: source.roughness,
+        metalness: source.metalness,
+        clearcoat: source.clearcoat,
+        clearcoatRoughness: source.clearcoatRoughness,
+      });
+      copy.normalScale.copy(source.normalScale);
+      if (source.map) copy.colorNode = hue(texture(source.map).rgb, float(shift));
+      material = copy;
+      tinted.set(source, material);
+    }
+    child.material = material;
+  });
+  return { body, wheel: model.wheel };
 }
 
 /**

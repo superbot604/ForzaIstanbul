@@ -3,7 +3,7 @@
  * Three.js ve tarayıcı içe aktarmaz; kayıt metni dışarıdan verilir ve dışarıya yazdırılır.
  */
 import type { MapEvent } from '../map/eventFormat';
-import { medalFor, type Medal } from './timeTrial';
+import { medalFor, medalForPlace, type Medal } from './timeTrial';
 
 export const SAVE_VERSION = 1;
 
@@ -20,8 +20,10 @@ export interface SaveData {
 const MEDAL_REWARD: Record<MapEvent['kind'], Record<Medal, readonly [number, number]>> = {
   trial: { gold: [1500, 80], silver: [900, 45], bronze: [500, 25] },
   speed: { gold: [600, 40], silver: [350, 20], bronze: [200, 10] },
+  sprint: { gold: [1200, 70], silver: [700, 40], bronze: [400, 20] },
+  circuit: { gold: [1800, 100], silver: [1100, 55], bronze: [600, 30] },
 };
-/** Denemeyi bitirmenin, madalyadan bağımsız kredisi. */
+/** Denemeyi ya da yarışı bitirmenin, madalyadan bağımsız kredisi. */
 const FINISH_CREDITS = 100;
 const MEDAL_RANK: Record<Medal, number> = { bronze: 1, silver: 2, gold: 3 };
 
@@ -138,11 +140,14 @@ export class Progress {
 
   /**
    * Bir etkinlik sonucunu işler ve ödülü verir.
-   * @param value denemede süre (s), hız noktasında hız (km/sa)
+   * @param value denemede ve yarışta süre (s), hız noktasında hız (km/sa)
+   * @param place rakipli yarışta bitiş sırası; madalya süreden değil sıradan gelir
    */
-  record(event: MapEvent, value: number): Reward {
-    const faster = event.kind === 'trial';
-    const medal = faster ? medalFor(event.targets, value) : speedMedal(event.targets, value);
+  record(event: MapEvent, value: number, place?: number): Reward {
+    const faster = event.kind !== 'speed';
+    const medal = place !== undefined
+      ? medalForPlace(place)
+      : faster ? medalFor(event.targets, value) : speedMedal(event.targets, value);
     const previousBest = this.best(event.id);
     const record = previousBest === null || (faster ? value < previousBest : value > previousBest);
     const before = this.level.level;

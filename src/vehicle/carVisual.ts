@@ -44,7 +44,7 @@ function tireGeometry(radius: number, width: number): THREE.BufferGeometry {
  * Oyuncunun aracı: bu proje için sıfırdan, kodla modellenmiş özgün bir kupe. Hiçbir gerçek araca,
  * markaya ya da başka bir oyunun modeline dayanmaz; üstünde logo ya da yazı yoktur.
  */
-export function createCarVisual(tuning: VehicleTuning): CarVisual {
+export function createCarVisual(tuning: VehicleTuning, paintColor = 0x8f0b16): CarVisual {
   const root = new THREE.Group();
   /** Kodla modellenmiş gövde; model yüklenince kaldırılır. */
   const shellGroup = new THREE.Group();
@@ -54,7 +54,7 @@ export function createCarVisual(tuning: VehicleTuning): CarVisual {
 
   // Cilalı metalik boya: altta hafif metalik renk, üstte parlak vernik katmanı.
   const paint = new THREE.MeshPhysicalMaterial({
-    color: 0x8f0b16,
+    color: paintColor,
     metalness: 0.3,
     roughness: 0.38,
     clearcoat: 1,
