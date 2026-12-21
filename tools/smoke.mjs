@@ -47,14 +47,21 @@ try {
       let state = null;
       for (let attempt = 0; attempt < 4 && !state; attempt++) {
         try {
-          await page.waitForFunction(() => window.__race?.ready || window.__race?.error, null, { timeout: 60_000 });
+          await page.waitForFunction(() => window.__race?.ready || window.__race?.error, null, { timeout: 120_000 });
           const first = await page.evaluate(() => ({ ...window.__race }));
           if (first.error) throw new Error(first.error);
+          // Başlangıç sayıları sayfanın içinde tutulur: cihaz kaybında sayfa yeniden açılırsa sayaçlar
+          // sıfırlanır ve yeni sayfa kendi başlangıcından sayar. Eski sayfanın sayılarıyla beklemek,
+          // yavaş makinede süreyi doldurur.
           await page.waitForFunction(
-            // Cihaz kaybında sayfa yeniden açılır; yeni sayfa hazır olana kadar durum nesnesi yoktur.
-            (start) => window.__race?.ready && window.__race.frames >= start.frames + 30 && window.__race.steps > start.steps,
-            first,
-            { timeout: 60_000 },
+            () => {
+              const race = window.__race;
+              if (!race?.ready) return false;
+              window.__smokeStart ??= { frames: race.frames, steps: race.steps };
+              return race.frames >= window.__smokeStart.frames + 30 && race.steps > window.__smokeStart.steps;
+            },
+            null,
+            { timeout: 120_000 },
           );
           state = await page.evaluate(() => ({ ...window.__race }));
         } catch (error) {
