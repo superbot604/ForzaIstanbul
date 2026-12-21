@@ -79,8 +79,16 @@ export async function createCityWorld(physics: RAPIER.World): Promise<GameWorld>
   wall(1, (maxZ - minZ) / 2 + 2, maxX - 1, centerZ);
 
   // İki malzeme takımı: ayrıntılı (pencere deseni, zemin dokusu) ve yalın. Kalite ayarı seçer.
-  const materialSets = { detailed: createCityMaterials(true), plain: createCityMaterials(false) };
-  let materials: CityMaterials = materialSets.detailed;
+  // Kalite ayarına göre malzeme takımı; aynı seçenekler aynı takımı paylaşır.
+  const materialSets = new Map<string, CityMaterials>();
+  const materialsFor = (quality: Quality): CityMaterials => {
+    const { surfaceDetail, water } = QUALITY[quality];
+    const key = `${surfaceDetail}-${water}`;
+    let set = materialSets.get(key);
+    if (!set) materialSets.set(key, (set = createCityMaterials({ surfaceDetail, water })));
+    return set;
+  };
+  let materials: CityMaterials = materialsFor('high');
   const treeGeometry = createTreeGeometry();
   const treeMaterial = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 });
 
@@ -197,7 +205,7 @@ export async function createCityWorld(physics: RAPIER.World): Promise<GameWorld>
     status: () => `${manifest.name} · ${loaded.size} karo`,
     attach: environment.attach,
     setQuality(quality: Quality) {
-      materials = QUALITY[quality].surfaceDetail ? materialSets.detailed : materialSets.plain;
+      materials = materialsFor(quality);
       for (const tile of loaded.values()) {
         for (const object of tile.objects) {
           const slot = object.userData.slot as MaterialSlot | undefined;
