@@ -10,12 +10,14 @@ export interface QualitySettings {
   bloom: boolean;
   /** Köşe ve aralıkları karartan ortam gölgelemesi. */
   ambientOcclusion: boolean;
+  /** Yüzey ayrıntısı: pencereli cepheler ve zemin dokusu. */
+  surfaceDetail: boolean;
 }
 
 export const QUALITY: Record<Quality, QualitySettings> = {
-  low: { label: 'Düşük', maxPixelRatio: 1, bloom: false, ambientOcclusion: false },
-  medium: { label: 'Orta', maxPixelRatio: 1.5, bloom: true, ambientOcclusion: false },
-  high: { label: 'Yüksek', maxPixelRatio: 2, bloom: true, ambientOcclusion: true },
+  low: { label: 'Düşük', maxPixelRatio: 1, bloom: false, ambientOcclusion: false, surfaceDetail: false },
+  medium: { label: 'Orta', maxPixelRatio: 1.5, bloom: true, ambientOcclusion: false, surfaceDetail: true },
+  high: { label: 'Yüksek', maxPixelRatio: 2, bloom: true, ambientOcclusion: true, surfaceDetail: true },
 };
 
 export function isQuality(value: unknown): value is Quality {

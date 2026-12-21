@@ -139,6 +139,7 @@ async function start(): Promise<void> {
   let quality: Quality = initialQuality(location.search, readStored(), context.backend);
   let pipeline = createFramePipeline(renderer, world.scene, camera, quality);
   state.quality = quality;
+  world.setQuality?.(quality);
   window.addEventListener('keydown', (event) => {
     if (event.code !== 'KeyK' || event.repeat) return;
     quality = nextQuality(quality);
@@ -150,6 +151,7 @@ async function start(): Promise<void> {
     }
     pipeline.dispose();
     pipeline = createFramePipeline(renderer, world.scene, camera, quality);
+    world.setQuality?.(quality);
     context.resize(QUALITY[quality].maxPixelRatio);
   });
 

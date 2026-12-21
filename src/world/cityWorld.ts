@@ -1,11 +1,15 @@
 import * as THREE from 'three/webgpu';
 import { TILE_SIZE, type MapManifest } from '../map/tileFormat.ts';
+import type { Quality } from '../config/quality';
+import { QUALITY } from '../config/quality';
 import { RAPIER } from '../physics/world';
+import { createCityMaterials, type CityMaterials } from './cityMaterials';
 import { createEnvironment } from './environment';
 import { nearestRecoveryPoint } from './roadRecovery.ts';
 import type { MeshData, TileGeometry } from './tileGeometry.ts';
 import { staleTiles, wantedTiles, type TileRef } from './tileSelection.ts';
 import type { TileRequest, TileResponse } from './tileWorker.ts';
+import { createTreeGeometry, createTreeInstances } from './treeMesh';
 import type { GameWorld } from './world';
 
 /** Aracın çevresinde yüklü tutulan karo halkası. */
@@ -26,21 +30,13 @@ interface LoadedTile extends TileRef {
   colliders: RAPIER.Collider[];
 }
 
-/**
- * Araziye serilen katmanların (alan, kaldırım, yol) malzemesi. Katmanlar arazinin birkaç santimetre
- * üstündedir ve derinlik yazmadan, sırayla üst üste boyanır: araziyle derinlik sınaması yapılır
- * (tepe arkasında kalan yol görünmez), ama katmanlar birbiriyle yarışmaz ve titreşmez.
- */
-function overlayMaterial(layer: number): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 0.92,
-    metalness: 0,
-    depthWrite: false,
-    polygonOffset: true,
-    polygonOffsetFactor: -2 - layer * 2,
-    polygonOffsetUnits: -2 - layer * 2,
-  });
+type MaterialSlot = 'terrain' | 'sea' | 'layer0' | 'layer1' | 'layer2' | 'buildings' | 'structures' | 'deckMarks';
+
+function pick(materials: CityMaterials, slot: MaterialSlot): THREE.Material {
+  if (slot === 'layer0') return materials.layers[0];
+  if (slot === 'layer1') return materials.layers[1];
+  if (slot === 'layer2') return materials.layers[2];
+  return materials[slot];
 }
 
 function toGeometry(data: MeshData): THREE.BufferGeometry {
@@ -48,6 +44,7 @@ function toGeometry(data: MeshData): THREE.BufferGeometry {
   geometry.setAttribute('position', new THREE.BufferAttribute(data.positions, 3));
   geometry.setAttribute('normal', new THREE.BufferAttribute(data.normals, 3));
   geometry.setAttribute('color', new THREE.BufferAttribute(data.colors, 3));
+  if (data.uvs) geometry.setAttribute('uv', new THREE.BufferAttribute(data.uvs, 2));
   geometry.setIndex(new THREE.BufferAttribute(data.indices, 1));
   geometry.computeBoundingSphere();
   return geometry;
@@ -81,10 +78,11 @@ export async function createCityWorld(physics: RAPIER.World): Promise<GameWorld>
   wall(1, (maxZ - minZ) / 2 + 2, minX + 1, centerZ);
   wall(1, (maxZ - minZ) / 2 + 2, maxX - 1, centerZ);
 
-  const terrainMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
-  const seaMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.25, metalness: 0 });
-  const layerMaterials = [overlayMaterial(0), overlayMaterial(1), overlayMaterial(2)];
-  const buildingMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
+  // İki malzeme takımı: ayrıntılı (pencere deseni, zemin dokusu) ve yalın. Kalite ayarı seçer.
+  const materialSets = { detailed: createCityMaterials(true), plain: createCityMaterials(false) };
+  let materials: CityMaterials = materialSets.detailed;
+  const treeGeometry = createTreeGeometry();
+  const treeMaterial = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 });
 
   const loaded = new Map<string, LoadedTile>();
   const pending = new Map<string, TileRef>();
@@ -109,29 +107,26 @@ export async function createCityWorld(physics: RAPIER.World): Promise<GameWorld>
     if (!ref) return;
 
     const objects: THREE.Mesh[] = [];
-    const terrain = new THREE.Mesh(toGeometry(geometry.terrain), terrainMaterial);
-    terrain.receiveShadow = true;
-    terrain.renderOrder = -40;
-    objects.push(terrain);
-    if (geometry.sea) {
-      const sea = new THREE.Mesh(toGeometry(geometry.sea), seaMaterial);
-      sea.receiveShadow = true;
-      sea.renderOrder = -39;
-      objects.push(sea);
-    }
-    [geometry.areas, geometry.pavements, geometry.roads].forEach((data, layer) => {
+    /** Karo ağı ekler; `slot` kalite değişince malzemenin yeniden seçilmesini sağlar. */
+    const add = (data: MeshData | null, slot: MaterialSlot, order: number, castShadow: boolean) => {
       if (!data) return;
-      const mesh = new THREE.Mesh(toGeometry(data), layerMaterials[layer]);
+      const mesh = new THREE.Mesh(toGeometry(data), pick(materials, slot));
+      mesh.userData.slot = slot;
+      mesh.castShadow = castShadow;
       mesh.receiveShadow = true;
-      mesh.renderOrder = -30 + layer * 10;
+      mesh.renderOrder = order;
       objects.push(mesh);
-    });
-    if (geometry.buildings) {
-      const mesh = new THREE.Mesh(toGeometry(geometry.buildings), buildingMaterial);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      objects.push(mesh);
-    }
+    };
+    add(geometry.terrain, 'terrain', -40, false);
+    add(geometry.sea, 'sea', -39, false);
+    add(geometry.areas, 'layer0', -30, false);
+    add(geometry.pavements, 'layer1', -20, false);
+    add(geometry.roads, 'layer2', -10, false);
+    add(geometry.buildings, 'buildings', 0, true);
+    add(geometry.structures, 'structures', 0, true);
+    // Köprü çizgileri tabliyeden sonra boyanır.
+    add(geometry.deckMarks, 'deckMarks', 1, false);
+    if (geometry.trees.length) objects.push(createTreeInstances(geometry.trees, treeGeometry, treeMaterial));
     for (const object of objects) scene.add(object);
 
     const { cells, heights } = geometry.terrainCollider;
@@ -153,7 +148,9 @@ export async function createCityWorld(physics: RAPIER.World): Promise<GameWorld>
   function detach(tile: LoadedTile): void {
     for (const object of tile.objects) {
       scene.remove(object);
-      object.geometry.dispose();
+      // Ağaçlar ortak geometriyi kullanır; yalnızca örnek tamponları bırakılır.
+      if (object instanceof THREE.InstancedMesh) object.dispose();
+      else object.geometry.dispose();
     }
     for (const collider of tile.colliders) physics.removeCollider(collider, false);
     loaded.delete(tile.key);
@@ -199,6 +196,15 @@ export async function createCityWorld(physics: RAPIER.World): Promise<GameWorld>
     },
     status: () => `${manifest.name} · ${loaded.size} karo`,
     attach: environment.attach,
+    setQuality(quality: Quality) {
+      materials = QUALITY[quality].surfaceDetail ? materialSets.detailed : materialSets.plain;
+      for (const tile of loaded.values()) {
+        for (const object of tile.objects) {
+          const slot = object.userData.slot as MaterialSlot | undefined;
+          if (slot) object.material = pick(materials, slot);
+        }
+      }
+    },
     recoveryPose(x, z, heading) {
       const sets: Float32Array[] = [];
       for (const tile of loaded.values()) sets.push(tile.recovery);

@@ -13,6 +13,11 @@ export interface MeshData {
   normals: Float32Array;
   colors: Float32Array;
   indices: Uint32Array;
+  /**
+   * Yalnızca bina ağında: cephe deseninin koordinatları. `u` duvar boyunca pencere aralığı,
+   * `v` çatıdan aşağı doğru kat sayısıdır; penceresiz yüzeylerde tam sayıdır.
+   */
+  uvs?: Float32Array;
 }
 
 /** Çarpışma için üçgen ağı. */
@@ -41,7 +46,14 @@ export interface TileGeometry {
   areas: MeshData | null;
   pavements: MeshData | null;
   roads: MeshData | null;
+  /** Binalar: pencereli cepheler ve çatılar. */
   buildings: MeshData | null;
+  /** Köprü tabliyeleri, ayaklar ve rıhtım duvarları. */
+  structures: MeshData | null;
+  /** Köprü tabliyelerinin üstündeki şerit çizgileri; tabliyeden sonra, derinlik yazmadan boyanır. */
+  deckMarks: MeshData | null;
+  /** Ağaçlar: her biri için x, y, z ve ölçek. */
+  trees: Float32Array;
   collider: ColliderData | null;
   /** Aracın geri konabileceği yol noktaları (`roadRecovery.ts` biçiminde). */
   recovery: Float32Array;
@@ -87,6 +99,7 @@ const SEABED_COLOR = hex(0x4a5d68);
 const PAVEMENT_COLOR = hex(0x8d8b86);
 const TUNNEL_COLOR = hex(0x1b1c1e);
 const LINE_COLOR = hex(0xd8d4c4);
+const KERB_COLOR = hex(0xb5b2aa);
 const QUAY_COLOR = hex(0x77756f);
 const CONCRETE_COLOR = hex(0x8f8d88);
 /** Köprü tabliyesinin kalınlığı (m). */
@@ -99,8 +112,27 @@ const PIER_SPACING = 28;
 const PIER_MIN_HEIGHT = 3.5;
 /** Kaldırımın yolun her iki yanından taşma payı (m). */
 const PAVEMENT_MARGIN = 1.8;
-/** Orta çizgi çizilen en dar yol (m). */
-const CENTER_LINE_MIN_WIDTH = 9;
+/** Bordürün yoldan taşan genişliği (m). */
+const KERB_WIDTH = 0.25;
+/** Şerit çizgisi çizilen en dar yol (m); daha darı tek şerit sayılır. */
+const MARKING_MIN_WIDTH = 6;
+/** Bir şeridin yaklaşık genişliği (m). */
+const LANE_WIDTH = 3.5;
+/** Şerit çizgisinin eni (m). */
+const LINE_WIDTH = 0.15;
+/** Kesik çizginin dolu ve boş uzunluğu (m). */
+const DASH_LENGTH = 3;
+const DASH_GAP = 6;
+/** Cephede bir pencere aralığının yaklaşık eni ve bir katın yüksekliği (m). */
+const FACADE_BAY = 2.7;
+export const FACADE_FLOOR = 3.1;
+/** Bundan kısa duvara pencere konmaz (m). */
+const FACADE_MIN_WALL = 2.2;
+/** Ağaçların ızgara aralığı (m): ormanda sık, parkta seyrek. */
+const FOREST_SPACING = 7;
+const PARK_SPACING = 13;
+/** Ağaç ile yol kenarı arasındaki en az uzaklık (m). */
+const TREE_ROAD_CLEARANCE = 2.5;
 /** Çarpışma duvarlarının zeminden yüksekliği; araç bundan yükseğe çıkamaz. */
 const COLLIDER_HEIGHT = 6;
 /** Duvarların zeminin altına inen kısmı: yamaçta altlarında boşluk kalmaz. */
@@ -110,6 +142,8 @@ const AREA_LIFT = 0.02;
 const PAVEMENT_LIFT = 0.035;
 const ROAD_LIFT = 0.05;
 const LINE_LIFT = 0.06;
+/** Köprü çizgilerinin tabliyeden yüksekliği (m). */
+const DECK_LINE_LIFT = 0.03;
 /** Serilen şekillerin araziyi izlemesi için en uzun kenar (m). */
 const DRAPE_STEP = HEIGHT_CELL;
 
@@ -124,6 +158,11 @@ class MeshBuilder {
   private normals: number[] = [];
   private colors: number[] = [];
   private indices: number[] = [];
+  private uvs: number[] | null;
+
+  constructor(withUvs = false) {
+    this.uvs = withUvs ? [] : null;
+  }
 
   get vertexCount(): number {
     return this.positions.length / 3;
@@ -133,7 +172,15 @@ class MeshBuilder {
     this.positions.push(x, y, z);
     this.normals.push(nx, ny, nz);
     this.colors.push(color[0] * shade, color[1] * shade, color[2] * shade);
+    this.uvs?.push(0, 0);
     return this.vertexCount - 1;
+  }
+
+  /** Bir tepe noktasının cephe koordinatını yazar. */
+  setUv(index: number, u: number, v: number): void {
+    if (!this.uvs) return;
+    this.uvs[index * 2] = u;
+    this.uvs[index * 2 + 1] = v;
   }
 
   /** Üçgeni, yüzü verilen yöne bakacak sarımla ekler. */
@@ -153,6 +200,7 @@ class MeshBuilder {
       normals: new Float32Array(this.normals),
       colors: new Float32Array(this.colors),
       indices: new Uint32Array(this.indices),
+      ...(this.uvs ? { uvs: new Float32Array(this.uvs) } : {}),
     };
   }
 }
@@ -301,7 +349,7 @@ function fillRibbon(builder: MeshBuilder, height: Sampler, source: readonly numb
  * Çizginin her parçasına dışa bakan dik bir duvar ekler. Kapalı halka saat yönünün tersine
  * verilmelidir. `bottoms` ve `tops` her nokta için duvarın alt ve üst yüksekliğidir.
  */
-function addWalls(builder: MeshBuilder, ring: readonly number[], bottoms: readonly number[], tops: readonly number[], color: Color, closed: boolean): void {
+function addWalls(builder: MeshBuilder, ring: readonly number[], bottoms: readonly number[], tops: readonly number[], color: Color, closed: boolean, facade = false): void {
   const count = ring.length / 2;
   const edges = closed ? count : count - 1;
   for (let i = 0; i < edges; i++) {
@@ -319,6 +367,14 @@ function addWalls(builder: MeshBuilder, ring: readonly number[], bottoms: readon
     const a1 = builder.vertex(ax, tops[i]!, az, nx, 0, nz, color);
     builder.triangle(a0, b0, b1, nx, 0, nz);
     builder.triangle(a0, b1, a1, nx, 0, nz);
+    if (!facade) continue;
+    // Pencere aralıkları duvara tam sığar; kısa duvarda `u` sabit kalır ve pencere çıkmaz.
+    const bays = length < FACADE_MIN_WALL ? 0 : Math.max(1, Math.round(length / FACADE_BAY));
+    const va = (bottoms[i]! - tops[i]!) / FACADE_FLOOR, vb = (bottoms[j]! - tops[j]!) / FACADE_FLOOR;
+    builder.setUv(a0, 0, va);
+    builder.setUv(b0, bays, vb);
+    builder.setUv(b1, bays, 0);
+    builder.setUv(a1, 0, 0);
   }
 }
 
@@ -431,6 +487,146 @@ function addDeck(builder: MeshBuilder, source: readonly number[], elevations: re
   }
 }
 
+/** Çizgiyi yana kaydırır; köşelerde iki parçanın açıortayı kullanılır. */
+export function offsetLine(line: readonly number[], offset: number): number[] {
+  const count = line.length / 2;
+  const out: number[] = [];
+  for (let i = 0; i < count; i++) {
+    const a = Math.max(0, i - 1), b = Math.min(count - 1, i + 1);
+    let ax = line[i * 2]! - line[a * 2]!, az = line[i * 2 + 1]! - line[a * 2 + 1]!;
+    let bx = line[b * 2]! - line[i * 2]!, bz = line[b * 2 + 1]! - line[i * 2 + 1]!;
+    const la = Math.hypot(ax, az), lb = Math.hypot(bx, bz);
+    if (la > 1e-6) { ax /= la; az /= la; } else { ax = bx / (lb || 1); az = bz / (lb || 1); }
+    if (lb > 1e-6) { bx /= lb; bz /= lb; } else { bx = ax; bz = az; }
+    let nx = -(az + bz), nz = ax + bx;
+    const length = Math.hypot(nx, nz);
+    if (length < 1e-6) { nx = -az; nz = ax; } else { nx /= length; nz /= length; }
+    const scale = offset / Math.max(0.5, nx * -az + nz * ax);
+    out.push(line[i * 2]! + nx * scale, line[i * 2 + 1]! + nz * scale);
+  }
+  return out;
+}
+
+/**
+ * Çizgiyi boyunca `length` uzunluğunda parçalara ayırır, parçalar arasında `gap` kadar boşluk
+ * bırakır. Parçalar ara köşeleri korur.
+ */
+export function splitLine(line: readonly number[], length: number, gap: number): number[][] {
+  const pieces: number[][] = [];
+  let current: number[] | null = null;
+  // Döngünün başı çizginin ortasına göre değil başına göre hizalanır: yarım boşlukla başlar.
+  let position = -gap / 2;
+  const period = length + gap;
+  for (let i = 0; i + 2 < line.length; i += 2) {
+    const ax = line[i]!, az = line[i + 1]!, bx = line[i + 2]!, bz = line[i + 3]!;
+    const segment = Math.hypot(bx - ax, bz - az);
+    if (segment < 1e-6) continue;
+    let done = 0;
+    while (done < segment - 1e-9) {
+      const phase = ((position % period) + period) % period;
+      const drawing = phase < length - 1e-9;
+      const step = Math.min(segment - done, (drawing ? length : period) - phase);
+      const t0 = done / segment, t1 = (done + step) / segment;
+      if (drawing) {
+        if (!current) current = [ax + (bx - ax) * t0, az + (bz - az) * t0];
+        current.push(ax + (bx - ax) * t1, az + (bz - az) * t1);
+        if (phase + step >= length - 1e-9) { pieces.push(current); current = null; }
+      }
+      done += step;
+      position += step;
+    }
+  }
+  if (current && current.length >= 4) pieces.push(current);
+  return pieces;
+}
+
+/** Yolun şerit sayısı: genişliğinden kestirilir. */
+export function laneCount(width: number): number {
+  return width < MARKING_MIN_WIDTH ? 1 : Math.max(2, Math.round(width / LANE_WIDTH));
+}
+
+/**
+ * Yolun şerit çizgilerini döşer: şeritler arasında kesik çizgi, dört ve daha çok şeritli yolun
+ * ortasında ve ana yolların kenarında düz çizgi. `blocked` başka bir yolun içinde kalan yerleri
+ * bildirir; kavşakta çizgi kesilir.
+ */
+function addMarkings(
+  builder: MeshBuilder, surface: Sampler, line: readonly number[], kind: RoadKind, width: number, lift: number,
+  blocked: (x: number, z: number) => boolean,
+): void {
+  const lanes = laneCount(width);
+  const lines: { offset: number; solid: boolean }[] = [];
+  const lane = (width - 0.6) / lanes;
+  for (let k = 1; k < lanes; k++) {
+    const offset = (k - lanes / 2) * lane;
+    lines.push({ offset, solid: lanes >= 4 && Math.abs(offset) < 0.01 });
+  }
+  if (kind === 'motorway' || kind === 'primary') lines.push({ offset: width / 2 - 0.3, solid: true }, { offset: -(width / 2 - 0.3), solid: true });
+  for (const { offset, solid } of lines) {
+    const shifted = Math.abs(offset) < 0.01 ? line : offsetLine(line, offset);
+    const pieces = solid ? splitLine(shifted, DRAPE_STEP, 0) : splitLine(shifted, DASH_LENGTH, DASH_GAP);
+    for (const piece of pieces) {
+      const last = piece.length - 2;
+      if (blocked((piece[0]! + piece[last]!) / 2, (piece[1]! + piece[last + 1]!) / 2)) continue;
+      fillRibbon(builder, surface, piece, LINE_WIDTH, lift, LINE_COLOR, false);
+    }
+  }
+}
+
+/** Noktanın çokgenin içinde olup olmadığı. */
+function insideRing(ring: readonly number[], x: number, z: number): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+    const az = ring[i + 1]!, bz = ring[j + 1]!;
+    if (az > z !== bz > z && x < ((ring[j]! - ring[i]!) * (z - az)) / (bz - az) + ring[i]!) inside = !inside;
+  }
+  return inside;
+}
+
+interface Bounded {
+  ring: readonly number[];
+  minX: number; minZ: number; maxX: number; maxZ: number;
+}
+
+function bounded(ring: readonly number[], margin = 0): Bounded {
+  let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+  for (let i = 0; i < ring.length; i += 2) {
+    minX = Math.min(minX, ring[i]!); maxX = Math.max(maxX, ring[i]!);
+    minZ = Math.min(minZ, ring[i + 1]!); maxZ = Math.max(maxZ, ring[i + 1]!);
+  }
+  return { ring, minX: minX - margin, minZ: minZ - margin, maxX: maxX + margin, maxZ: maxZ + margin };
+}
+
+const within = (box: Bounded, x: number, z: number) => x >= box.minX && x <= box.maxX && z >= box.minZ && z <= box.maxZ;
+
+/** Izgara hücresine bağlı, 0 ile 1 arasında sabit bir sayı: aynı hücre her zaman aynı ağacı verir. */
+function cellRandom(i: number, j: number, salt: number): number {
+  let h = Math.imul(i, 374761393) ^ Math.imul(j, 668265263) ^ Math.imul(salt, 1274126177);
+  h = Math.imul(h ^ (h >>> 13), 1103515245);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+/**
+ * Bir yeşil alana ağaç serper: dünya ızgarasının her hücresine, hücre içinde kaydırılmış en çok
+ * bir ağaç. Izgara dünyaya bağlı olduğu için komşu karolarda ağaçlar üst üste gelmez.
+ */
+function scatterTrees(out: number[], height: Sampler, area: Bounded, spacing: number, density: number, free: (x: number, z: number) => boolean): void {
+  const firstI = Math.floor(area.minX / spacing), lastI = Math.floor(area.maxX / spacing);
+  const firstJ = Math.floor(area.minZ / spacing), lastJ = Math.floor(area.maxZ / spacing);
+  for (let j = firstJ; j <= lastJ; j++) {
+    for (let i = firstI; i <= lastI; i++) {
+      if (cellRandom(i, j, spacing) >= density) continue;
+      const x = (i + 0.15 + 0.7 * cellRandom(i, j, spacing + 1)) * spacing;
+      const z = (j + 0.15 + 0.7 * cellRandom(i, j, spacing + 2)) * spacing;
+      if (!insideRing(area.ring, x, z) || !free(x, z)) continue;
+      const y = height(x, z);
+      // Deniz kıyısındaki ıslak zemine ağaç konmaz.
+      if (y < 0.5) continue;
+      out.push(x, y, z, 0.75 + 0.6 * cellRandom(i, j, spacing + 3));
+    }
+  }
+}
+
 /** Karonun arazi yüzeyi: her hücre iki üçgen. Deniz tabanı koyu renklidir. */
 function buildTerrain(builder: MeshBuilder, height: Sampler, originX: number, originZ: number): void {
   const nodes = HEIGHT_CELLS + 1;
@@ -503,6 +699,11 @@ export function buildTileGeometry(tile: Tile, key: string): TileGeometry {
     const drivable = road.k !== 'pedestrian' && road.k !== 'path' && road.k !== 'motorway' && road.k !== 'service';
     if (drivable && !road.t && !road.e) fillRibbon(pavements, height, line, road.w + PAVEMENT_MARGIN * 2, PAVEMENT_LIFT, PAVEMENT_COLOR);
   }
+  // Bordür: yolun iki yanında açık renkli ince kenar. Ortası yol katmanının altında kalır.
+  for (const { road, line } of roadLines) {
+    const drivable = road.k !== 'pedestrian' && road.k !== 'path' && road.k !== 'motorway' && road.k !== 'service';
+    if (drivable && !road.t && !road.e) fillRibbon(pavements, height, line, road.w + KERB_WIDTH * 2, PAVEMENT_LIFT, KERB_COLOR);
+  }
 
   const roads = new MeshBuilder();
   for (const kind of ROAD_ORDER) {
@@ -510,12 +711,24 @@ export function buildTileGeometry(tile: Tile, key: string): TileGeometry {
       if (road.k === kind && !road.e) fillRibbon(roads, height, line, road.w, ROAD_LIFT, road.t ? TUNNEL_COLOR : ROAD_COLORS[kind]);
     }
   }
-  for (const { road, line } of roadLines) {
-    const marked = road.k === 'primary' || road.k === 'secondary' || road.k === 'tertiary' || road.k === 'motorway';
-    if (marked && !road.e && road.w >= CENTER_LINE_MIN_WIDTH) fillRibbon(roads, height, line, 0.18, LINE_LIFT, LINE_COLOR, false);
+  // Şerit çizgileri: zemindeki yollarda yol katmanına, köprülerde ayrı bir ağa.
+  const deckMarks = new MeshBuilder();
+  const carRoads = roadLines
+    .filter(({ road }) => road.k !== 'pedestrian' && road.k !== 'path' && !road.t)
+    .map((entry) => ({ ...entry, box: bounded(entry.line, entry.road.w / 2 + 0.3) }));
+  for (const entry of carRoads) {
+    const { road, line } = entry;
+    if (road.k === 'service' || road.w < MARKING_MIN_WIDTH) continue;
+    // Aynı düzeydeki başka bir yolun içinde kalan çizgi çizilmez.
+    const blocked = (x: number, z: number) =>
+      carRoads.some((other) => other !== entry && !other.road.e === !road.e && within(other.box, x, z) && distanceToLine(other.line, x, z) < other.road.w / 2 + 0.3);
+    const elevations = deckElevations(road);
+    if (elevations) addMarkings(deckMarks, (x, z) => heightAlongLine(line, elevations, x, z), line, road.k, road.w, DECK_LINE_LIFT, blocked);
+    else addMarkings(roads, height, line, road.k, road.w, LINE_LIFT, blocked);
   }
 
-  const buildings = new MeshBuilder();
+  const buildings = new MeshBuilder(true);
+  const structures = new MeshBuilder();
   const colliderVertices: number[] = [];
   const colliderIndices: number[] = [];
   for (const building of tile.buildings) {
@@ -532,7 +745,7 @@ export function buildTileGeometry(tile: Tile, key: string): TileGeometry {
     const wall = WALL_COLORS[building.s % WALL_COLORS.length]!;
     const roof = ROOF_COLORS[Math.floor(building.s / 10) % ROOF_COLORS.length]!;
     const bottoms = new Array<number>(count).fill(low - FOUNDATION);
-    addWalls(buildings, ring, bottoms, new Array<number>(count).fill(top), wall, true);
+    addWalls(buildings, ring, bottoms, new Array<number>(count).fill(top), wall, true, true);
     fillFlat(buildings, ring, top, roof);
     addColliderWalls(colliderVertices, colliderIndices, ring, bottoms, new Array<number>(count).fill(Math.min(top, high + COLLIDER_HEIGHT)), true);
   }
@@ -540,7 +753,7 @@ export function buildTileGeometry(tile: Tile, key: string): TileGeometry {
   const deckRoads = roadLines.filter(({ road }) => road.e);
   const groundRoads = roadLines.filter(({ road }) => !road.e && !road.t && road.k !== 'path').map(({ road, line }) => ({ line, half: road.w / 2 }));
   for (const { road, line } of deckRoads) {
-    addDeck(buildings, line, deckElevations(road)!, road.w, ROAD_COLORS[road.k], {
+    addDeck(structures, line, deckElevations(road)!, road.w, ROAD_COLORS[road.k], {
       ground: height,
       otherDecks: deckRoads.filter((other) => other.road !== road).map((other) => ({ line: other.line, half: other.road.w / 2 })),
       groundRoads,
@@ -556,11 +769,26 @@ export function buildTileGeometry(tile: Tile, key: string): TileGeometry {
     const bottoms = grounds.map((ground) => ground - FOUNDATION - 1);
     const tops = grounds.map((ground) => ground + barrier.h);
     // Görünür duvar: iki yüzü de çizilsin diye çizgi iki yönde eklenir.
-    addWalls(buildings, line, bottoms, tops, QUAY_COLOR, false);
+    addWalls(structures, line, bottoms, tops, QUAY_COLOR, false);
     const reversed: number[] = [];
     for (let i = line.length - 2; i >= 0; i -= 2) reversed.push(line[i]!, line[i + 1]!);
-    addWalls(buildings, reversed, [...bottoms].reverse(), [...tops].reverse(), QUAY_COLOR, false);
+    addWalls(structures, reversed, [...bottoms].reverse(), [...tops].reverse(), QUAY_COLOR, false);
     addColliderWalls(colliderVertices, colliderIndices, line, bottoms, grounds.map((ground) => ground + Math.max(barrier.h, 1.5)), false);
+  }
+
+  // Ağaçlar: orman ve parklara, yol, bina ve başka alanların dışına.
+  const trees: number[] = [];
+  const treeRoads = roadLines.map(({ road, line }) => ({ line, reach: road.w / 2 + TREE_ROAD_CLEARANCE, box: bounded(line, road.w / 2 + TREE_ROAD_CLEARANCE) }));
+  const solids = [
+    ...tile.buildings.map((building) => bounded(toWorld(building.p, originX, originZ), 1.5)),
+    ...tile.areas.filter((area) => area.k === 'pitch' || area.k === 'plaza' || area.k === 'water' || area.k === 'sea').map((area) => bounded(toWorld(area.p, originX, originZ))),
+  ];
+  const free = (x: number, z: number) =>
+    !treeRoads.some((road) => within(road.box, x, z) && distanceToLine(road.line, x, z) < road.reach) &&
+    !solids.some((solid) => within(solid, x, z) && insideRing(solid.ring, x, z));
+  for (const area of tile.areas) {
+    if (area.k === 'forest') scatterTrees(trees, height, bounded(toWorld(area.p, originX, originZ)), FOREST_SPACING, 0.85, free);
+    else if (area.k === 'park') scatterTrees(trees, height, bounded(toWorld(area.p, originX, originZ)), PARK_SPACING, 0.6, free);
   }
 
   return {
@@ -574,6 +802,9 @@ export function buildTileGeometry(tile: Tile, key: string): TileGeometry {
     pavements: pavements.build(),
     roads: roads.build(),
     buildings: buildings.build(),
+    structures: structures.build(),
+    deckMarks: deckMarks.build(),
+    trees: new Float32Array(trees),
     collider: colliderIndices.length
       ? { vertices: new Float32Array(colliderVertices), indices: new Uint32Array(colliderIndices) }
       : null,
@@ -583,8 +814,9 @@ export function buildTileGeometry(tile: Tile, key: string): TileGeometry {
 
 /** Bir karo geometrisindeki, iş parçacıkları arasında kopyalanmadan taşınabilen tamponlar. */
 export function transferables(geometry: TileGeometry): ArrayBuffer[] {
-  const buffers: ArrayBuffer[] = [geometry.terrainCollider.heights.buffer as ArrayBuffer, geometry.recovery.buffer as ArrayBuffer];
-  for (const mesh of [geometry.terrain, geometry.sea, geometry.areas, geometry.pavements, geometry.roads, geometry.buildings]) {
+  const buffers: ArrayBuffer[] = [geometry.terrainCollider.heights.buffer as ArrayBuffer, geometry.recovery.buffer as ArrayBuffer, geometry.trees.buffer as ArrayBuffer];
+  for (const mesh of [geometry.terrain, geometry.sea, geometry.areas, geometry.pavements, geometry.roads, geometry.buildings, geometry.structures, geometry.deckMarks]) {
+    if (mesh?.uvs) buffers.push(mesh.uvs.buffer as ArrayBuffer);
     if (mesh) buffers.push(mesh.positions.buffer as ArrayBuffer, mesh.normals.buffer as ArrayBuffer, mesh.colors.buffer as ArrayBuffer, mesh.indices.buffer as ArrayBuffer);
   }
   if (geometry.collider) buffers.push(geometry.collider.vertices.buffer as ArrayBuffer, geometry.collider.indices.buffer as ArrayBuffer);
