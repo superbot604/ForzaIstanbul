@@ -1,12 +1,15 @@
 import * as THREE from 'three/webgpu';
 import type { VehicleTuning } from '../config/vehicle';
 import { buildCarBody, type ShellData } from './carBody';
+import type { CarModel } from './carModel';
 import type { WheelState } from './vehicle';
 
 export interface CarVisual {
   /** Gövdenin kökü; fizik gövdesinin konum ve dönüşü buna yazılır. */
   root: THREE.Group;
   setWheels(wheels: readonly WheelState[]): void;
+  /** Kodla modellenmiş gövde ve tekerleklerin yerine dosyadan yüklenen modeli koyar. */
+  useModel(model: CarModel): void;
 }
 
 function toGeometry(shell: ShellData): THREE.BufferGeometry {
@@ -43,6 +46,9 @@ function tireGeometry(radius: number, width: number): THREE.BufferGeometry {
  */
 export function createCarVisual(tuning: VehicleTuning): CarVisual {
   const root = new THREE.Group();
+  /** Kodla modellenmiş gövde; model yüklenince kaldırılır. */
+  const shellGroup = new THREE.Group();
+  root.add(shellGroup);
   const half = tuning.chassisHalfExtents;
   const shell = buildCarBody(tuning);
 
@@ -68,7 +74,7 @@ export function createCarVisual(tuning: VehicleTuning): CarVisual {
     mesh.position.set(x, y, z);
     mesh.castShadow = shadow;
     mesh.receiveShadow = true;
-    root.add(mesh);
+    shellGroup.add(mesh);
     return mesh;
   };
 
@@ -136,6 +142,18 @@ export function createCarVisual(tuning: VehicleTuning): CarVisual {
 
   return {
     root,
+    useModel(model) {
+      root.remove(shellGroup);
+      root.add(model.body);
+      if (!model.wheel) return;
+      wheels.forEach((wheel, index) => {
+        wheel.clear();
+        const copy = model.wheel!.clone();
+        // Modelin dış yüzü +X'e bakar; sağ taraftaki tekerlekler ters çevrilir.
+        if (index % 2 === 1) copy.rotation.y = Math.PI;
+        wheel.add(copy);
+      });
+    },
     setWheels(states) {
       states.forEach((state, i) => {
         const wheel = wheels[i];

@@ -1,3 +1,4 @@
+import { FIXED_STEP } from '../core/loop';
 import { PoseBuffer } from '../core/poseBuffer';
 import type { RAPIER } from '../physics/world';
 import { createTrackVisual } from './testTrack';
@@ -16,6 +17,7 @@ export function createTestTrackWorld(physics: RAPIER.World): GameWorld {
     spawn: SPAWN,
     afterStep() {
       for (const pose of poses) pose.capture();
+      track.day.clock.advance(FIXED_STEP);
     },
     beforeRender(alpha, focus) {
       poses.forEach((pose, i) => {
@@ -25,6 +27,7 @@ export function createTestTrackWorld(physics: RAPIER.World): GameWorld {
       track.followSun(focus);
     },
     attach: track.attach,
+    day: track.day,
     recoveryPose: () => null,
     status: () => '',
     tileCount: () => 0,

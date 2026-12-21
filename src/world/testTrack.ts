@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import {
   BUMPS, CIRCUIT_POINTS, CIRCUIT_WIDTH, GROUND_HALF_SIZE, PROPS, SKIDPAD, STATIC_BOXES,
 } from './trackLayout';
+import type { DayClock, DayState } from './dayCycle';
 import { createEnvironment } from './environment';
 import { BUMP_ROTATION } from './trackPhysics';
 
@@ -13,6 +14,7 @@ export interface TrackVisual {
   followSun(target: THREE.Vector3): void;
   /** Ortam ışığını üretir; çizim hattı hazır olunca bir kez çağrılır. */
   attach(renderer: THREE.WebGPURenderer): void;
+  day: { clock: DayClock; state(): DayState };
 }
 
 const GRID_CELL = 10; // metre
@@ -149,5 +151,6 @@ export function createTrackVisual(): TrackVisual {
     props,
     followSun: environment.followSun,
     attach: environment.attach,
+    day: { clock: environment.clock, state: environment.state },
   };
 }

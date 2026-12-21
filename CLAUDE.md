@@ -40,6 +40,15 @@ Bu depo tek bir oyun içerir: İstanbul'da geçen, tarayıcıda çalışan açı
   Deniz düz bir yüzeydir; dalga yalnızca malzemenin normalinde yaşar ve oyun mantığına girmez.
 - Ağaçlar karo geometrisinde dünya ızgarasına göre serpilir (aynı karo hep aynı ağaçları verir) ve
   ortak tek geometriyle, karo başına bir `InstancedMesh` olarak çizilir; çarpışmaları yoktur.
+- Fotoğraf dokuları `public/assets/textures/<ad>/{diff,nor,rough}.jpg` altındadır ve `SURFACES` tablosuna
+  (ölçü ve ortalama renk) yazılır. Doku rengi ortalamasına bölünüp çarpan olarak kullanılır: yüzeyin rengi
+  tepe noktası renginden gelir. Yatay yüzeyler dünya eksenlerinde örneklenir, doku koordinatı gerekmez.
+- Araç modeli `public/assets/models/` altındadır ve `src/vehicle/carModel.ts` ile yüklenir; dingil yerlerine
+  göre ölçeklenir. Tekerlekler ayrı modeldir (döner ve direksiyonla çevrilir). Model yüklenemezse kodla
+  modellenmiş gövde kalır. Yeni model `gltf-transform optimize` ile (WebP doku, meshopt) küçültülür.
+- Günün saati `src/world/dayCycle.ts` içinde hesaplanır (Three.js içe aktarmaz) ve sabit adımda ilerler;
+  ışık, pus ve gökyüzü `environment.ts` içinde bu duruma göre ayarlanır. Geceye bağlı her şey `night`
+  değerini okur (pencere ışıkları için `nightLevel`). `?time=` saati sabitler; görüntü denetiminde kullanılır.
 - Ham veri (`data/osm/`, `data/dem/`) depoya girmez: `npm run map:fetch`, `npm run map:dem`, `npm run map:build`.
 - Kare `src/render/pipeline.ts` üzerinden çizilir; kalite ayarlarının sayıları yalnızca
   `src/config/quality.ts` içinde durur. Yeni efekt bir kalite ayarına bağlanır ve Düşük ayarda kapalıdır.
