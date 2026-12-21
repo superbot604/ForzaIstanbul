@@ -80,6 +80,8 @@ eklendiğinde yapılacaktır.
 | Direksiyon | A / D ya da sol / sağ ok | Sol çubuk ya da yön tuşları |
 | El freni | Boşluk | Alt düğme (A / çarpı) |
 | En yakın yola dön (suya düşen araç kendiliğinden döner) | R | Üst düğme (Y / üçgen) |
+| Etkinliği başlat / yeniden dene | Enter ya da E | Sol düğme (X / kare) |
+| Etkinlikten çık | Esc ya da Backspace | Sağ düğme (B / daire) |
 | Kamera: takip / yakın çekim / kuşbakışı | C | |
 | Kalite: Düşük / Orta / Yüksek | K | |
 | Saati iki saat ileri al | T | |
@@ -109,6 +111,19 @@ gibi sınırları denetler; ayar bu sınırların dışına çıkarsa test kalı
 | `tools/` | Duman testi ve harita derleme aracı |
 | `ASSETS.md` | Dış varlıkların kaynak ve lisans kaydı |
 
+## Etkinlikler
+
+Haritadaki mavi ışık sütunları etkinlik başlangıçlarıdır; küçük haritada mavi nokta olarak görünürler.
+Sütunun altındaki halkaya girip **Enter** (oyun kolunda X) ile etkinlik başlar, **Esc** (B) ile bırakılır.
+
+- **Zamana karşı:** üç saniyelik geri sayımdan sonra kapılardan sırayla geçilir. Turuncu kapı sıradaki,
+  beyaz kapı ondan sonraki, yeşil kapı bitiştir. Süre altın, gümüş ve bronz hedeflerle karşılaştırılır;
+  en iyi süre tarayıcıda saklanır.
+- Pilot bölgede üç deneme var: Sahil Yolu, Barbaros Tırmanışı, Palanga Yokuşu.
+- Etkinlikler `tools/build-map.mjs` içindeki `EVENTS` listesinde durak noktalarıyla tanımlanır; rota,
+  kapılar ve hedef süreler harita derlenirken yol ağından üretilir (`public/map/events.json`).
+- `?event=sahil` oyunu o etkinliğin başlangıcında açar (deneme için).
+
 ## Yol haritası
 
 | Faz | Amaç | Çıkış ölçütü | Durum |
@@ -116,8 +131,8 @@ gibi sınırları denetler; ayar bu sınırların dışına çıkarsa test kalı
 | 0. Temel | Çalışan boş iskelet | Boş sahne iki çizim yolunda açılıyor ve yayında | Tamamlandı |
 | 1. Sürüş prototipi | Sürüş hissini bulmak | Test pistinde araç 60 karede sürülüyor, his onaylı | Sürüyor (his onayı bekliyor) |
 | 2. Harita hattı | Gerçek İstanbul'da sürmek | Pilot bölge 50 ms'yi aşan takılma olmadan sürülüyor | Tamamlandı (gerçek tarayıcıda en uzun kare 25 ms; tünel geometrisi tüneli olan bölgeye ertelendi) |
-| 3. Görsel dilim | Hedef kaliteyi göstermek | Pilot bölge Yüksek ayarda bütçeler içinde | Sürüyor (ışık, gökyüzü, post-processing, kalite ayarları, araç, şehir yüzeyleri, Boğaz suyu, fotoğraf dokuları, gerçekçi araç modeli, gün döngüsü ve ölçüm paneli hazır; gerçek tarayıcıda Yüksek ayarda 60 kare/sn ölçümü ve görsel onay bekleniyor) |
-| 4. Oyun döngüsü | Oynanacak bir oyun | 30 dakikalık kesintisiz oynanış | |
+| 3. Görsel dilim | Hedef kaliteyi göstermek | Pilot bölge Yüksek ayarda bütçeler içinde | Tamamlandı (gerçek tarayıcıda WebGPU, Yüksek ayar: ortalama 13,9 ms, yaklaşık 72 kare/sn, bütçeyi aşan kare %0,2; çatı ve ağaç dokuları, sokak lambaları ve simge yapılar Faz 5'e kaldı) |
+| 4. Oyun döngüsü | Oynanacak bir oyun | 30 dakikalık kesintisiz oynanış | Sürüyor (etkinlik altyapısı, zamana karşı denemeler, küçük harita hazır; sırada hız noktaları, kredi ve itibar, kayıt) |
 | 5. İçerik | Dünyayı büyütmek | Bölgeler arası kesintisiz geçiş | |
 | 6. Cila ve yayın | Herkese açmak | Üç tarayıcıda bütçeler tutuyor | |
 

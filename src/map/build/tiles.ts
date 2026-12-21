@@ -3,6 +3,9 @@ import {
   type Coords, type MapManifest, type Tile,
 } from '../tileFormat.ts';
 import { bridgeDecks, lowerUnderDecks, type BridgeDeck } from './bridges.ts';
+import { fitRoadsToBuildings } from './clearance.ts';
+import { buildEvents, type EventPlan } from './events.ts';
+import { EVENT_FORMAT_VERSION, OVERVIEW_UNIT, type EventFile, type RoadOverview } from '../eventFormat.ts';
 import { seaPolygons } from './coastline.ts';
 import {
   centroid, clipPolygon, clipPolyline, polylineLength, signedArea, simplify,
@@ -26,11 +29,17 @@ export interface BuildOptions {
   spawnRoad?: string;
   /** Ham yükseklik verisi. Verilmezse zemin düz kalır. */
   dem?: DemGrid;
+  /** Etkinlik planları; rotaları yol ağında bulunur. */
+  events?: EventPlan[];
 }
 
 export interface BuiltMap {
   manifest: MapManifest;
   tiles: Map<string, Tile>;
+  /** Etkinlikler: rota, kapılar ve hedef süreler. */
+  events: EventFile;
+  /** Küçük harita için bütün araç yolları. */
+  overview: RoadOverview;
 }
 
 const QUAY_HEIGHT = 0.9;
@@ -85,8 +94,11 @@ function pickSpawn(roads: readonly RoadFeature[], region: Rect, preferred?: stri
 }
 
 /** Özellikleri 256 m'lik karolara böler. Aynı girdi her zaman aynı çıktıyı verir. */
-export function buildTiles(features: MapFeatures, options: BuildOptions): BuiltMap {
+export function buildTiles(source: MapFeatures, options: BuildOptions): BuiltMap {
   const { region } = options;
+  // Yollar duvarlara sığdırılır, yolun üstünde duran binalar ayıklanır; sonraki her adım bunu kullanır.
+  const fitted = fitRoadsToBuildings(source.roads, source.buildings);
+  const features: MapFeatures = { ...source, roads: fitted.roads, buildings: fitted.buildings };
   const minX = tileIndex(region.minX);
   const minZ = tileIndex(region.minZ);
   const maxX = tileIndex(region.maxX - 1e-6);
@@ -208,5 +220,19 @@ export function buildTiles(features: MapFeatures, options: BuildOptions): BuiltM
       ? '© OpenStreetMap katkıda bulunanlar (ODbL) · Copernicus WorldDEM-30 © DLR e.V. 2010-2014, © Airbus Defence and Space GmbH 2014-2018'
       : '© OpenStreetMap katkıda bulunanlar (ODbL)',
   };
-  return { manifest, tiles };
+
+  const events = buildEvents(options.events ?? [], features.roads, (x, z, road) => {
+    const deck = decks.get(road.id);
+    return deck ? heightAlongLine(road.line.flat(), deck.heights, x, z) : sampleGrid(heights, x, z);
+  });
+  const overview: RoadOverview = {
+    v: EVENT_FORMAT_VERSION,
+    roads: features.roads
+      .filter((road) => road.kind !== 'path' && road.kind !== 'pedestrian')
+      .map((road) => ({
+        k: road.kind,
+        p: simplify(road.line, 1).flatMap((point) => [Math.round(point[0] / OVERVIEW_UNIT), Math.round(point[1] / OVERVIEW_UNIT)]),
+      })),
+  };
+  return { manifest, tiles, events: { v: EVENT_FORMAT_VERSION, events }, overview };
 }

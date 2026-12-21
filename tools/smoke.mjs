@@ -22,6 +22,8 @@ const browser = await chromium.launch({
 const cases = [
   { name: 'otomatik', query: '', expect: null, tiles: true },
   { name: 'webgl-zorla', query: '?renderer=webgl', expect: 'webgl2', tiles: true },
+  // Etkinlik: zamana karşı deneme geri sayımdan sonra başlıyor mu.
+  { name: 'etkinlik', query: '?renderer=webgl&quality=low&event=sahil', expect: 'webgl2', tiles: true, event: 'sahil' },
   { name: 'test-pisti', query: '?renderer=webgl&world=test', expect: 'webgl2', tiles: false },
   // Yüksek kalite: ortam gölgelemesi ve bloom hattı kurulup kare çiziyor mu.
   { name: 'yuksek-kalite', query: '?renderer=webgl&world=test&quality=high', expect: 'webgl2', tiles: false, quality: 'high' },
@@ -70,6 +72,13 @@ try {
 
       // Şehirde harita karoları yüklenmiş olmalı.
       if (testCase.tiles && !(state.tiles > 0)) throw new Error('harita karosu yüklenmedi');
+
+      // Etkinlik: geri sayım biter, süre işlemeye başlar.
+      if (testCase.event) {
+        await page.waitForFunction(() => window.__race.event?.phase === 'running', null, { timeout: 120_000 });
+        const event = await page.evaluate(() => window.__race.event);
+        if (event.id !== testCase.event) throw new Error(`beklenen etkinlik ${testCase.event}, gelen ${event.id}`);
+      }
 
       // Sürüş: gaza basılınca araç hızlanmalı.
       await page.keyboard.down('KeyW');

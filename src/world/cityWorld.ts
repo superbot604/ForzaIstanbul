@@ -195,6 +195,7 @@ export async function createCityWorld(physics: RAPIER.World): Promise<GameWorld>
 
   return {
     scene,
+    mapUrl,
     spawn: {
       position: { x: spawn.x, y: spawn.y + 1, z: spawn.z },
       rotation: { x: 0, y: Math.sin(spawn.yaw / 2), z: 0, w: Math.cos(spawn.yaw / 2) },

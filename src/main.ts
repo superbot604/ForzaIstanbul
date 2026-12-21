@@ -20,6 +20,11 @@ import { formatHour } from './world/dayCycle';
 import { Vehicle } from './vehicle/vehicle';
 import { createCityWorld } from './world/cityWorld';
 import { createTestTrackWorld } from './world/testTrackWorld';
+import { EventDirector, type BestTimes } from './game/eventDirector';
+import { createEventMarkers, type EventMarkers } from './game/eventMarkers';
+import type { EventFile, RoadOverview } from './map/eventFormat';
+import { createMinimap, type Minimap } from './ui/minimap';
+import { createRaceHud } from './ui/raceHud';
 
 /** Farların ışık şiddeti (kandela). */
 const HEADLIGHT_INTENSITY = 420;
@@ -50,6 +55,10 @@ interface DebugState {
   /** Son karedeki çizim çağrısı ve üçgen sayısı. */
   drawCalls: number;
   triangles: number;
+  /** Süren etkinliğin kimliği, aşaması ve sıradaki kapısı; serbest dolaşımda `null`. */
+  event: { id: string; phase: string; gate: number; elapsed: number } | null;
+  /** Haritadaki etkinlik sayısı. */
+  events: number;
   error: string | null;
   /**
    * Sahneyi küçük bir ara belleğe çizer ve içindeki farklı renk sayısını döndürür.
@@ -78,6 +87,8 @@ const state: DebugState = {
   hour: 0,
   drawCalls: 0,
   triangles: 0,
+  event: null,
+  events: 0,
   error: null,
   probe: null,
 };
@@ -89,6 +100,49 @@ function showError(message: string): void {
   if (!box) return;
   box.textContent = message;
   box.hidden = false;
+}
+
+/** En iyi süreler tarayıcıda saklanır; saklama kapalıysa yalnızca oturum boyunca tutulur. */
+function createBestTimes(): BestTimes {
+  const KEY = 'istanbul-yaris.sureler';
+  let times: Record<string, number> = {};
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(KEY) ?? '{}');
+    if (stored && typeof stored === 'object') {
+      for (const [id, value] of Object.entries(stored)) if (typeof value === 'number' && value > 0) times[id] = value;
+    }
+  } catch {
+    times = {};
+  }
+  return {
+    get: (id) => times[id] ?? null,
+    set(id, seconds) {
+      times[id] = Math.round(seconds * 1000) / 1000;
+      try {
+        localStorage.setItem(KEY, JSON.stringify(times));
+      } catch {
+        // Saklama kapalı: süre bu oturumda kalır.
+      }
+    },
+  };
+}
+
+/** Haritanın etkinliklerini ve yol özetini okur; dosyalar yoksa oyun etkinliksiz açılır. */
+async function loadEvents(mapUrl: URL | undefined): Promise<{ events: EventFile; overview: RoadOverview } | null> {
+  if (!mapUrl) return null;
+  try {
+    const [events, overview] = await Promise.all(
+      ['events.json', 'roads.json'].map(async (file) => {
+        const response = await fetch(new URL(file, mapUrl));
+        if (!response.ok) throw new Error(`${file}: ${response.status}`);
+        return response.json() as Promise<unknown>;
+      }),
+    );
+    return { events: events as EventFile, overview: overview as RoadOverview };
+  } catch (error) {
+    console.warn('Etkinlikler yüklenemedi; serbest dolaşım açık.', error);
+    return null;
+  }
 }
 
 async function start(): Promise<void> {
@@ -118,6 +172,22 @@ async function start(): Promise<void> {
     if (model) car.useModel(model);
   });
   const carPose = new PoseBuffer(vehicle.body);
+
+  // Etkinlikler: haritayla gelir. Test pistinde ya da dosyalar yoksa yalnızca serbest sürüş vardır.
+  const eventData = await loadEvents(world.mapUrl);
+  const director = new EventDirector(eventData?.events.events ?? [], createBestTimes());
+  state.events = director.events.length;
+  let markers: EventMarkers | null = null;
+  let minimap: Minimap | null = null;
+  const minimapCanvas = document.getElementById('minimap') as HTMLCanvasElement | null;
+  if (eventData) {
+    markers = createEventMarkers(world.scene, director.events);
+    if (minimapCanvas) {
+      minimapCanvas.hidden = false;
+      minimap = createMinimap(minimapCanvas, eventData.overview, director.events);
+    }
+  }
+  const raceHud = createRaceHud();
 
   const camera = new THREE.PerspectiveCamera(55, 1, 0.3, 2000);
   const chase = new ChaseCamera(camera);
@@ -250,6 +320,25 @@ async function start(): Promise<void> {
   // `?at=x,z`: araç verilen dünya koordinatına (m) en yakın yolda başlar. Deneme ve hata ayıklama içindir.
   const at = new URLSearchParams(location.search).get('at')?.split(',').map(Number) ?? [];
   let warp = at.length === 2 && at.every(Number.isFinite) ? { x: at[0]!, z: at[1]! } : null;
+  // `?event=kimlik`: oyun o etkinliğin başlangıcında, geri sayımla açılır. Deneme içindir.
+  let autoEvent = director.events.find((event) => event.id === new URLSearchParams(location.search).get('event')) ?? null;
+  if (autoEvent) warp = { x: autoEvent.start.x, z: autoEvent.start.z };
+  let confirmHeld = false;
+  let cancelHeld = false;
+  let minimapTimer = 0;
+
+  /** Etkinlik yöneticisinin komutlarını dünyaya uygular. */
+  function apply(commands: ReturnType<EventDirector['update']>): void {
+    for (const command of commands) {
+      if (command.type !== 'place') continue;
+      const { x, y, z, yaw } = command.pose;
+      vehicle.place({
+        position: { x, y: y + 1, z },
+        rotation: { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) },
+      });
+      teleported();
+    }
+  }
 
   function update(dt: number): void {
     if (warp) {
@@ -263,12 +352,31 @@ async function start(): Promise<void> {
       }
       teleported();
     }
-    const drive = input.read();
+    let drive = input.read();
     // Tuş basılı tutulurken her adımda yeniden düzeltme yapılmasın.
     if (drive.reset && !resetHeld) {
       returnToRoad(false);
     }
     resetHeld = drive.reset;
+
+    if (autoEvent && !warp) {
+      apply(director.begin(autoEvent.id));
+      autoEvent = null;
+    }
+    const position = vehicle.body.translation();
+    apply(director.update(dt, {
+      position,
+      confirm: drive.confirm && !confirmHeld,
+      cancel: drive.cancel && !cancelHeld,
+    }));
+    confirmHeld = drive.confirm;
+    cancelHeld = drive.cancel;
+    if (director.holding) {
+      // Geri sayımda araç yerinde bekler: girdi alınmaz, yokuşta kaymasın diye yatay hızı sıfırlanır.
+      drive = { ...drive, throttle: 0, brake: 0, steer: 0, handbrake: true };
+      const velocity = vehicle.body.linvel();
+      vehicle.body.setLinvel({ x: 0, y: Math.min(0, velocity.y), z: 0 }, true);
+    }
 
     vehicle.update(drive, dt);
     physics.step();
@@ -281,6 +389,8 @@ async function start(): Promise<void> {
     }
     world.afterStep();
     state.steps++;
+    const run = director.run;
+    state.event = run ? { id: run.event.id, phase: run.phase, gate: run.nextGate, elapsed: run.elapsed } : null;
   }
 
   function render(alpha: number, frameDt: number): void {
@@ -291,6 +401,14 @@ async function start(): Promise<void> {
     world.beforeRender(alpha, car.root.position, vehicle.body.linvel());
     const day = world.day.state();
     headlights.intensity = day.night > 0.4 ? HEADLIGHT_INTENSITY : 0;
+    markers?.update(director, performance.now() / 1000);
+    raceHud.update(director);
+    // Küçük harita saniyede 30 kez çizilir; daha sık çizmek fark edilmez.
+    minimapTimer += frameDt;
+    if (minimap && minimapTimer >= 1 / 30) {
+      minimapTimer = 0;
+      minimap.draw(car.root.position.x, car.root.position.z, vehicle.heading(), director);
+    }
     pipeline.render();
     state.hour = day.hour;
     state.drawCalls = renderer.info.render.drawCalls;

@@ -13,7 +13,12 @@
   <div id="hud" aria-live="polite"></div>
   <div id="stats" hidden></div>
   <div id="speed" aria-hidden="true"><span id="speed-value">0</span><span id="speed-unit">km/sa</span></div>
-  <div id="help">W A S D ya da ok tuşları: sür · Boşluk: el freni · R: yola dön · C: kamera · K: kalite · T: saat · P: ölçüm · Oyun kolu desteklenir</div>
+  <canvas id="minimap" hidden></canvas>
+  <div id="race" hidden><span id="race-name"></span><span id="race-time">0:00.00</span><span id="race-info"></span></div>
+  <div id="countdown" hidden></div>
+  <div id="event-prompt" hidden></div>
+  <div id="result" hidden></div>
+  <div id="help">W A S D ya da ok tuşları: sür · Boşluk: el freni · R: yola dön · C: kamera · K: kalite · Enter: etkinliği başlat · Esc: etkinlikten çık · T: saat · P: ölçüm · Oyun kolu desteklenir</div>
   <div id="error" role="alert" hidden></div>
   <footer id="attribution">Harita verisi © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> katkıda bulunanlar · Yükseklik: Copernicus WorldDEM-30 © DLR e.V. 2010-2014, © Airbus Defence and Space GmbH 2014-2018</footer>
   <script type="module" src="./src/main.ts"></script>

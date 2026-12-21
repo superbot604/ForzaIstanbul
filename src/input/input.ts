@@ -9,6 +9,10 @@ export interface DriveInput {
   handbrake: boolean;
   /** Aracı düzeltip yola koy. */
   reset: boolean;
+  /** Etkinliği başlat ya da onayla. */
+  confirm: boolean;
+  /** Etkinlikten çık. */
+  cancel: boolean;
 }
 
 export const NEUTRAL_INPUT: Readonly<DriveInput> = Object.freeze({
@@ -17,6 +21,8 @@ export const NEUTRAL_INPUT: Readonly<DriveInput> = Object.freeze({
   steer: 0,
   handbrake: false,
   reset: false,
+  confirm: false,
+  cancel: false,
 });
 
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
@@ -33,6 +39,8 @@ export function inputFromKeys(pressed: ReadonlySet<string>): DriveInput {
     steer: right - left,
     handbrake: has('Space'),
     reset: has('KeyR'),
+    confirm: has('Enter', 'NumpadEnter', 'KeyE'),
+    cancel: has('Backspace', 'Escape'),
   };
 }
 
@@ -60,6 +68,8 @@ export function inputFromGamepad(pad: GamepadLike): DriveInput {
     steer: clampUnit(dpad !== 0 ? dpad : Math.sign(stick) * Math.abs(stick) ** 1.5),
     handbrake: button(0)?.pressed ?? false,
     reset: button(3)?.pressed ?? false,
+    confirm: button(2)?.pressed ?? false,
+    cancel: button(1)?.pressed ?? false,
   };
 }
 
@@ -71,11 +81,13 @@ export function mergeInputs(a: DriveInput, b: DriveInput): DriveInput {
     steer: Math.abs(a.steer) >= Math.abs(b.steer) ? a.steer : b.steer,
     handbrake: a.handbrake || b.handbrake,
     reset: a.reset || b.reset,
+    confirm: a.confirm || b.confirm,
+    cancel: a.cancel || b.cancel,
   };
 }
 
 const GAME_KEYS = new Set([
-  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyE', 'Enter', 'NumpadEnter', 'Backspace', 'Escape', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
 ]);
 
 /** Klavye ve oyun kolunu dinler; `read()` o anki birleşik girdiyi verir. */
