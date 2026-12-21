@@ -6,6 +6,8 @@ export interface GameWorld {
   scene: THREE.Scene;
   /** Aracın başlangıç duruşu. */
   spawn: Pose;
+  /** Çizim hattına bağlı kaynakları (ortam ışığı) hazırlar; çizim başlamadan bir kez çağrılır. */
+  attach(renderer: THREE.WebGPURenderer): void;
   /** Her sabit adımdan sonra çağrılır. */
   afterStep(): void;
   /**

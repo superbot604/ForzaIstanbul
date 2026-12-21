@@ -14,7 +14,7 @@ kaydedilir. Başka oyunlara ait varlıklar ve gerçek marka, logo ya da araç ad
 
 | Paket | Lisans |
 |---|---|
-| three | MIT |
+| three (gökyüzü ve kademeli gölge eklentileri dahil) | MIT |
 | @dimforge/rapier3d-compat (fizik motoru) | Apache-2.0 |
 | geotiff (yalnızca harita derleme aracı; yükseklik dosyasını okur) | MIT |
 | vite, vitest, typescript, playwright (yalnızca geliştirme) | MIT / Apache-2.0 |

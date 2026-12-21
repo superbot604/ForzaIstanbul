@@ -65,7 +65,7 @@ export async function createCityWorld(physics: RAPIER.World): Promise<GameWorld>
   const available = new Set(manifest.tiles);
 
   const scene = new THREE.Scene();
-  const environment = createEnvironment(scene, { shadowRange: 70, fogNear: 200, fogFar: 760 });
+  const environment = createEnvironment(scene, { shadowDistance: 320, fogNear: 220, fogFar: 760 });
 
   // Bölgenin dört yanına görünmez duvar: araç haritanın dışına, zeminsiz boşluğa çıkamaz.
   const minX = manifest.minX * TILE_SIZE;
@@ -198,6 +198,7 @@ export async function createCityWorld(physics: RAPIER.World): Promise<GameWorld>
       environment.followSun(focus);
     },
     status: () => `${manifest.name} · ${loaded.size} karo`,
+    attach: environment.attach,
     recoveryPose(x, z, heading) {
       const sets: Float32Array[] = [];
       for (const tile of loaded.values()) sets.push(tile.recovery);

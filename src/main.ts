@@ -89,6 +89,7 @@ async function start(): Promise<void> {
   // `?world=test` sürüş hissini ayarlamak için Faz 1 test pistini açar; varsayılan şehirdir.
   const useTestTrack = new URLSearchParams(location.search).get('world') === 'test';
   const world = useTestTrack ? createTestTrackWorld(physics) : await createCityWorld(physics);
+  world.attach(renderer);
   const vehicle = new Vehicle(physics, world.spawn);
 
   const car = createCarVisual(vehicle.tuning);

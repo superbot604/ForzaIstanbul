@@ -11,6 +11,8 @@ export interface TrackVisual {
   props: THREE.Object3D[];
   /** Güneşi ve gölge alanını verilen noktanın üstüne taşır. */
   followSun(target: THREE.Vector3): void;
+  /** Ortam ışığını üretir; çizim hattı hazır olunca bir kez çağrılır. */
+  attach(renderer: THREE.WebGPURenderer): void;
 }
 
 const GRID_CELL = 10; // metre
@@ -68,7 +70,7 @@ function ribbon(curve: THREE.Curve<THREE.Vector3>, width: number, offset: number
 /** Faz 1 test pisti: düz alan, boyalı parkur, rampalar, tümsekler, koniler ve sandıklar. */
 export function createTrackVisual(): TrackVisual {
   const scene = new THREE.Scene();
-  const environment = createEnvironment(scene, { shadowRange: 28, fogNear: 150, fogFar: 750 });
+  const environment = createEnvironment(scene, { shadowDistance: 160, fogNear: 150, fogFar: 750 });
 
   const size = GROUND_HALF_SIZE * 2;
   const ground = new THREE.Mesh(
@@ -146,5 +148,6 @@ export function createTrackVisual(): TrackVisual {
     scene,
     props,
     followSun: environment.followSun,
+    attach: environment.attach,
   };
 }
