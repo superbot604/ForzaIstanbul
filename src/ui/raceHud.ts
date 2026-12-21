@@ -2,8 +2,20 @@
 import type { EventDirector } from '../game/eventDirector';
 import { formatTime, MEDAL_LABEL } from '../game/timeTrial';
 import type { MapEvent } from '../map/eventFormat';
+import type { Reward } from '../game/progress';
 
-const KIND_LABEL: Record<MapEvent['kind'], string> = { trial: 'Zamana karşı' };
+const KIND_LABEL: Record<MapEvent['kind'], string> = { trial: 'Zamana karşı', speed: 'Hız noktası' };
+
+const number = new Intl.NumberFormat('tr-TR');
+
+/** Ödül satırı: kazanılan kredi ve itibar; ikisi de yoksa boş. */
+function rewardLine(reward: Reward): string {
+  const parts: string[] = [];
+  if (reward.credits > 0) parts.push(`+${number.format(reward.credits)} kredi`);
+  if (reward.reputation > 0) parts.push(`+${reward.reputation} itibar`);
+  if (reward.levelUp !== null) parts.push(`Seviye ${reward.levelUp}`);
+  return parts.join(' · ');
+}
 
 function kilometres(metres: number): string {
   return `${(metres / 1000).toFixed(1).replace('.', ',')} km`;
@@ -34,11 +46,29 @@ export function createRaceHud(root: Document = document): RaceHud {
   const countdown = writer(root.getElementById('countdown'));
   const prompt = writer(root.getElementById('event-prompt'), true);
   const result = writer(root.getElementById('result'), true);
+  const toast = writer(root.getElementById('toast'), true);
+  const wallet = writer(root.getElementById('wallet'));
 
   return {
     update(director) {
       const run = director.run;
       if (race) race.hidden = !run;
+      const { progress } = director;
+      const level = progress.level;
+      wallet(`${number.format(progress.credits)} kredi · Seviye ${level.level} (${level.into}/${level.needed} itibar)`);
+
+      const trap = director.speedResult;
+      if (trap) {
+        const { reward } = trap;
+        const medal = reward.medal
+          ? `<span class="medal ${reward.medal}">${MEDAL_LABEL[reward.medal]}</span>`
+          : `<span class="medal">Bronz için ${trap.event.targets[2]} km/sa</span>`;
+        const best = reward.record ? 'Yeni en iyi hız' : `En iyi ${Math.round(reward.previousBest ?? trap.kmh)} km/sa`;
+        const paid = rewardLine(reward);
+        toast(`<strong>${trap.event.name}</strong><span class="time">${Math.round(trap.kmh)} km/sa</span>${medal}${best}${paid ? `\n${paid}` : ''}`);
+      } else {
+        toast(null);
+      }
       if (run) {
         const gates = run.event.gates.length;
         name(run.event.name);
@@ -63,13 +93,15 @@ export function createRaceHud(root: Document = document): RaceHud {
 
       const done = director.result;
       if (done) {
-        const medal = done.medal
-          ? `<span class="medal ${done.medal}">${MEDAL_LABEL[done.medal]} madalya</span>`
+        const { reward } = done;
+        const medal = reward.medal
+          ? `<span class="medal ${reward.medal}">${MEDAL_LABEL[reward.medal]} madalya</span>`
           : `<span class="medal">Madalya yok · Bronz ${formatTime(done.event.targets[2])}</span>`;
-        const best = done.record
-          ? done.previousBest === null ? 'İlk süren kaydedildi' : `Yeni en iyi süre (önceki ${formatTime(done.previousBest)})`
-          : `En iyi süren ${formatTime(done.previousBest ?? done.seconds)}`;
-        result(`<strong>${done.event.name}</strong><span class="time">${formatTime(done.seconds)}</span>${medal}${best}\nYeniden: Enter · Kapat: Esc`);
+        const best = reward.record
+          ? reward.previousBest === null ? 'İlk süren kaydedildi' : `Yeni en iyi süre (önceki ${formatTime(reward.previousBest)})`
+          : `En iyi süren ${formatTime(reward.previousBest ?? done.seconds)}`;
+        const paid = rewardLine(reward);
+        result(`<strong>${done.event.name}</strong><span class="time">${formatTime(done.seconds)}</span>${medal}${best}${paid ? `\n${paid}` : ''}\nYeniden: Enter · Kapat: Esc`);
       } else {
         result(null);
       }

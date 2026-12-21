@@ -1,23 +1,25 @@
 /**
  * Serbest dolaşım ile etkinlikler arasındaki geçişi yönetir: yakındaki etkinliği bulur, denemeyi
- * başlatır, bitirir ve en iyi süreleri saklar. Three.js içe aktarmaz; Node'da test edilir.
+ * başlatır, bitirir, hız noktalarını ölçer ve sonuçları ilerlemeye işler. Three.js içe aktarmaz; Node'da test edilir.
  */
 import type { EventPose, MapEvent } from '../map/eventFormat';
-import { TrialRun, type GroundPoint, type Medal } from './timeTrial';
+import type { Progress, Reward } from './progress';
+import { crossedGate, TrialRun, type GroundPoint } from './timeTrial';
 
 /** Etkinliğe bu kadar yaklaşınca başlatma önerilir (m). */
 export const EVENT_RADIUS = 14;
 /** Sonuç ekranı kendiliğinden bu kadar sonra kapanır (s). */
 const RESULT_SECONDS = 8;
 
-/** En iyi sürelerin saklandığı yer; tarayıcıda `localStorage`, testte bellek. */
-export interface BestTimes {
-  get(eventId: string): number | null;
-  set(eventId: string, seconds: number): void;
-}
+/** Hız noktası bildirimi bu kadar ekranda kalır (s). */
+const SPEED_RESULT_SECONDS = 5;
+/** Bu hızın altındaki geçiş hız noktasında ölçülmez (km/sa): yanından geçen araç bildirim almasın. */
+const MIN_TRAP_SPEED = 40;
 
 export interface DirectorInput {
   position: GroundPoint;
+  /** Aracın hızı (km/sa). */
+  speedKmh: number;
   /** Başlat / onayla tuşuna bu adımda basıldı. */
   confirm: boolean;
   /** Vazgeç tuşuna bu adımda basıldı. */
@@ -27,11 +29,13 @@ export interface DirectorInput {
 export interface TrialResult {
   event: MapEvent;
   seconds: number;
-  medal: Medal | null;
-  /** Önceki en iyi süre; ilk denemede `null`. */
-  previousBest: number | null;
-  /** Bu deneme yeni en iyi süre mi? */
-  record: boolean;
+  reward: Reward;
+}
+
+export interface SpeedResult {
+  event: MapEvent;
+  kmh: number;
+  reward: Reward;
 }
 
 export type DirectorCommand =
@@ -48,16 +52,24 @@ export class EventDirector {
   result: TrialResult | null = null;
   /** Serbest dolaşımda, başlatılabilecek kadar yakındaki etkinlik. */
   nearby: MapEvent | null = null;
+  /** Son geçilen hız noktasının sonucu; bildirim kalkınca `null`. */
+  speedResult: SpeedResult | null = null;
+  readonly progress: Progress;
   private resultTimer = 0;
-  private readonly bests: BestTimes;
+  private speedTimer = 0;
+  private last: GroundPoint | null = null;
+  private readonly trials: MapEvent[];
+  private readonly traps: MapEvent[];
 
-  constructor(events: readonly MapEvent[], bests: BestTimes) {
+  constructor(events: readonly MapEvent[], progress: Progress) {
     this.events = events;
-    this.bests = bests;
+    this.progress = progress;
+    this.trials = events.filter((event) => event.kind === 'trial');
+    this.traps = events.filter((event) => event.kind === 'speed');
   }
 
   best(eventId: string): number | null {
-    return this.bests.get(eventId);
+    return this.progress.best(eventId);
   }
 
   /** Geri sayım sürerken araç yerinde tutulur. */
@@ -68,6 +80,9 @@ export class EventDirector {
   /** Bir sabit adım ilerletir; dünyaya uygulanacak komutları döndürür. */
   update(dt: number, input: DirectorInput): DirectorCommand[] {
     const commands: DirectorCommand[] = [];
+    const before = this.last;
+    this.last = { x: input.position.x, z: input.position.z };
+    if (this.speedResult && (this.speedTimer -= dt) <= 0) this.speedResult = null;
 
     if (this.result) {
       this.resultTimer -= dt;
@@ -92,9 +107,21 @@ export class EventDirector {
       return commands;
     }
 
+    // Hız noktaları serbest dolaşımda hep açıktır; iki yönden de geçilebilir.
+    if (before && input.speedKmh >= MIN_TRAP_SPEED) {
+      for (const trap of this.traps) {
+        const gate = trap.gates[0];
+        if (!gate) continue;
+        if (crossedGate(gate, before, input.position) || crossedGate({ ...gate, yaw: gate.yaw + Math.PI }, before, input.position)) {
+          this.speedResult = { event: trap, kmh: input.speedKmh, reward: this.progress.record(trap, input.speedKmh) };
+          this.speedTimer = SPEED_RESULT_SECONDS;
+        }
+      }
+    }
+
     this.nearby = null;
     let nearest = EVENT_RADIUS;
-    for (const event of this.events) {
+    for (const event of this.trials) {
       const distance = Math.hypot(event.start.x - input.position.x, event.start.z - input.position.z);
       if (distance <= nearest) {
         nearest = distance;
@@ -108,23 +135,23 @@ export class EventDirector {
   /** Etkinliği kimliğiyle hemen başlatır (deneme bağlantıları için). Bulunamazsa boş döner. */
   begin(eventId: string): DirectorCommand[] {
     const commands: DirectorCommand[] = [];
-    const event = this.events.find((item) => item.id === eventId);
+    const event = this.trials.find((item) => item.id === eventId);
     if (event) this.start(event, commands);
     return commands;
   }
 
   private start(event: MapEvent, commands: DirectorCommand[]): void {
     this.result = null;
+    this.speedResult = null;
     this.nearby = null;
+    // Araç başlangıca ışınlanır: eski konumla yeni konum arasındaki çizgi kapı geçişi sayılmasın.
+    this.last = null;
     this.run = new TrialRun(event);
     commands.push({ type: 'place', pose: event.start });
   }
 
   private finish(run: TrialRun): void {
-    const previousBest = this.bests.get(run.event.id);
-    const record = previousBest === null || run.elapsed < previousBest;
-    if (record) this.bests.set(run.event.id, run.elapsed);
-    this.result = { event: run.event, seconds: run.elapsed, medal: run.medal, previousBest, record };
+    this.result = { event: run.event, seconds: run.elapsed, reward: this.progress.record(run.event, run.elapsed) };
     this.resultTimer = RESULT_SECONDS;
     this.run = null;
   }

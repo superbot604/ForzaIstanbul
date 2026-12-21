@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { EventDirector, type BestTimes } from '../src/game/eventDirector';
+import { EventDirector } from '../src/game/eventDirector';
+import { levelFor, parseSave, Progress, speedMedal } from '../src/game/progress';
 import { COUNTDOWN_SECONDS, crossedGate, formatTime, medalFor, TrialRun } from '../src/game/timeTrial';
 import type { MapEvent } from '../src/map/eventFormat';
 import { buildEvents } from '../src/map/build/events';
@@ -19,10 +20,13 @@ const event: MapEvent = {
   route: [0, 0, 0, 2000],
 };
 
-function memory(): BestTimes & { times: Map<string, number> } {
-  const times = new Map<string, number>();
-  return { times, get: (id) => times.get(id) ?? null, set: (id, seconds) => void times.set(id, seconds) };
-}
+/** Doğuya (+X) bakan bir hız noktası, denemenin uzağında. */
+const trap: MapEvent = {
+  id: 'hiz', name: 'Hız', kind: 'speed', length: 300, targets: [180, 150, 120],
+  start: { x: 500, y: 0, z: 500, yaw: Math.PI / 2 },
+  gates: [{ x: 500, y: 0, z: 500, yaw: Math.PI / 2, w: 16 }],
+  route: [],
+};
 
 describe('zamana karşı kuralları', () => {
   it('madalyayı hedef sürelere göre verir', () => {
@@ -85,56 +89,148 @@ describe('zamana karşı kuralları', () => {
 
 describe('etkinlik yöneticisi', () => {
   const dt = 1 / 60;
-  const idle = { confirm: false, cancel: false };
+  const idle = { confirm: false, cancel: false, speedKmh: 0 };
 
   function drive(director: EventDirector, from: number, to: number, speed = 30): void {
     for (let z = from; z <= to; z += speed * dt) director.update(dt, { position: { x: 0, z }, ...idle });
   }
+  function countdown(director: EventDirector): void {
+    for (let i = 0; i < COUNTDOWN_SECONDS * 60 + 2; i++) director.update(dt, { position: { x: 0, z: 0 }, ...idle });
+  }
 
-  it('yalnızca yakındaki etkinliği önerir ve onayla başlatır', () => {
-    const director = new EventDirector([event], memory());
+  it('yalnızca yakındaki denemeyi önerir ve onayla başlatır', () => {
+    const director = new EventDirector([event, trap], new Progress());
     director.update(dt, { position: { x: 100, z: 0 }, ...idle });
     expect(director.nearby).toBeNull();
-    expect(director.update(dt, { position: { x: 100, z: 0 }, confirm: true, cancel: false })).toEqual([]);
+    expect(director.update(dt, { position: { x: 100, z: 0 }, ...idle, confirm: true })).toEqual([]);
     expect(director.run).toBeNull();
+    // Hız noktası başlatılacak bir etkinlik değildir.
+    director.update(dt, { position: { x: 500, z: 500 }, ...idle });
+    expect(director.nearby).toBeNull();
 
     director.update(dt, { position: { x: 5, z: 3 }, ...idle });
     expect(director.nearby).toBe(event);
-    const commands = director.update(dt, { position: { x: 5, z: 3 }, confirm: true, cancel: false });
+    const commands = director.update(dt, { position: { x: 5, z: 3 }, ...idle, confirm: true });
     expect(commands).toEqual([{ type: 'place', pose: event.start }]);
     expect(director.run?.phase).toBe('countdown');
     expect(director.holding).toBe(true);
   });
 
-  it('denemeyi bitirir, en iyi süreyi saklar ve yalnızca daha iyisiyle değiştirir', () => {
-    const bests = memory();
-    const director = new EventDirector([event], bests);
+  it('denemeyi bitirir, ödülü verir ve en iyi süreyi yalnızca daha iyisiyle değiştirir', () => {
+    const progress = new Progress();
+    const director = new EventDirector([event], progress);
     director.begin('deneme');
-    for (let i = 0; i < COUNTDOWN_SECONDS * 60 + 2; i++) director.update(dt, { position: { x: 0, z: 0 }, ...idle });
-    drive(director, 0, 205);
-    expect(director.run).toBeNull();
-    expect(director.result).toMatchObject({ medal: 'gold', record: true, previousBest: null });
-    const first = bests.times.get('deneme')!;
-    expect(first).toBeGreaterThan(6);
-    expect(first).toBeLessThan(8);
-
-    // Daha yavaş ikinci deneme: en iyi süre değişmez.
-    director.update(dt, { position: { x: 0, z: 205 }, confirm: true, cancel: false });
-    expect(director.run?.phase).toBe('countdown');
-    for (let i = 0; i < COUNTDOWN_SECONDS * 60 + 2; i++) director.update(dt, { position: { x: 0, z: 0 }, ...idle });
+    countdown(director);
     drive(director, 0, 205, 12);
-    expect(director.result).toMatchObject({ medal: 'silver', record: false, previousBest: first });
-    expect(bests.times.get('deneme')).toBe(first);
+    expect(director.run).toBeNull();
+    expect(director.result?.reward).toMatchObject({ medal: 'silver', record: true, previousBest: null, credits: 1000, reputation: 45 });
+    const first = progress.best('deneme')!;
+    expect(first).toBeGreaterThan(16);
+
+    // Daha hızlı ikinci deneme: altın, yalnızca madalya farkı ödenir.
+    director.update(dt, { position: { x: 0, z: 205 }, ...idle, confirm: true });
+    expect(director.run?.phase).toBe('countdown');
+    countdown(director);
+    drive(director, 0, 205);
+    expect(director.result?.reward).toMatchObject({ medal: 'gold', record: true, previousBest: first, credits: 700, reputation: 35 });
+    expect(progress.credits).toBe(1700);
+    expect(progress.medal('deneme')).toBe('gold');
+
+    // Yavaş üçüncü deneme: yalnızca bitirme kredisi, rekor değişmez.
+    const best = progress.best('deneme')!;
+    director.update(dt, { position: { x: 0, z: 205 }, ...idle, confirm: true });
+    countdown(director);
+    drive(director, 0, 205, 12);
+    expect(director.result?.reward).toMatchObject({ medal: 'silver', record: false, credits: 100, reputation: 0 });
+    expect(progress.best('deneme')).toBe(best);
+    expect(progress.medal('deneme')).toBe('gold');
   });
 
-  it('vazgeçince serbest dolaşıma döner, süre saklanmaz', () => {
-    const bests = memory();
-    const director = new EventDirector([event], bests);
+  it('vazgeçince serbest dolaşıma döner, ödül verilmez', () => {
+    const progress = new Progress();
+    const director = new EventDirector([event], progress);
     director.begin('deneme');
-    director.update(dt, { position: { x: 0, z: 0 }, confirm: false, cancel: true });
+    director.update(dt, { position: { x: 0, z: 0 }, ...idle, cancel: true });
     expect(director.run).toBeNull();
     expect(director.result).toBeNull();
-    expect(bests.times.size).toBe(0);
+    expect(progress.credits).toBe(0);
+  });
+
+  it('hız noktasını iki yönden ölçer, yavaş geçişi saymaz', () => {
+    const progress = new Progress();
+    const director = new EventDirector([event, trap], progress);
+    const pass = (fromX: number, toX: number, speedKmh: number) => {
+      // Önce kapının yanından dolaşıp başlangıç tarafına geçilir: bu, çizgiyi kapının dışından keser.
+      director.update(dt, { position: { x: fromX, z: 560 }, ...idle, speedKmh });
+      director.update(dt, { position: { x: fromX, z: 501 }, ...idle, speedKmh });
+      director.update(dt, { position: { x: toX, z: 501 }, ...idle, speedKmh });
+    };
+    pass(499, 501, 20);
+    expect(director.speedResult).toBeNull();
+
+    pass(499, 501, 155);
+    expect(director.speedResult).toMatchObject({ kmh: 155, reward: { medal: 'silver', record: true, credits: 350, reputation: 20 } });
+    // Ters yönden, daha hızlı.
+    pass(501, 499, 190);
+    expect(director.speedResult?.reward).toMatchObject({ medal: 'gold', credits: 250, reputation: 20, previousBest: 155 });
+    expect(progress.best('hiz')).toBe(190);
+    // Aynı madalyayla yeniden geçmek kredi kazandırmaz.
+    pass(499, 501, 185);
+    expect(director.speedResult?.reward).toMatchObject({ credits: 0, reputation: 0, record: false });
+
+    // Bildirim bir süre sonra kalkar.
+    for (let i = 0; i < 6 * 60; i++) director.update(dt, { position: { x: 600, z: 501 }, ...idle });
+    expect(director.speedResult).toBeNull();
+  });
+
+  it('deneme sırasında hız noktası ölçülmez; başlangıca ışınlanma geçiş sayılmaz', () => {
+    const start = { ...event.start, x: 510, z: 501 };
+    const far = { ...event, start, gates: [{ x: 510, y: 0, z: 900, yaw: 0, w: 14 }] };
+    const director = new EventDirector([far, trap], new Progress());
+    director.update(dt, { position: { x: 495, z: 501 }, ...idle, speedKmh: 100 });
+    director.begin('deneme');
+    director.update(dt, { position: { x: 510, z: 501 }, ...idle, speedKmh: 100 });
+    expect(director.speedResult).toBeNull();
+  });
+});
+
+describe('ilerleme', () => {
+  it('seviye, itibar biriktikçe artan eşiklerle yükselir', () => {
+    expect(levelFor(0)).toEqual({ level: 1, into: 0, needed: 100 });
+    expect(levelFor(99)).toEqual({ level: 1, into: 99, needed: 100 });
+    expect(levelFor(100)).toEqual({ level: 2, into: 0, needed: 150 });
+    expect(levelFor(260)).toEqual({ level: 3, into: 10, needed: 200 });
+  });
+
+  it('hız madalyasını hedef hızlara göre verir', () => {
+    expect(speedMedal([180, 150, 120], 180)).toBe('gold');
+    expect(speedMedal([180, 150, 120], 151)).toBe('silver');
+    expect(speedMedal([180, 150, 120], 120)).toBe('bronze');
+    expect(speedMedal([180, 150, 120], 119)).toBeNull();
+  });
+
+  it('her değişikliği kaydeder ve kayıttan aynı durumu geri yükler', () => {
+    let saved = '';
+    const progress = new Progress(parseSave(null), (text) => (saved = text));
+    const reward = progress.record(event, 9);
+    expect(reward).toMatchObject({ medal: 'gold', credits: 1600, reputation: 80, levelUp: null });
+    expect(progress.record(trap, 200)).toMatchObject({ credits: 600, reputation: 40, levelUp: 2 });
+
+    const restored = new Progress(parseSave(saved));
+    expect(restored.credits).toBe(2200);
+    expect(restored.reputation).toBe(120);
+    expect(restored.level.level).toBe(2);
+    expect(restored.best('deneme')).toBe(9);
+    expect(restored.medal('hiz')).toBe('gold');
+  });
+
+  it('bozuk kaydı boş kayıt gibi okur, geçersiz alanları atar', () => {
+    expect(parseSave('{bozuk')).toEqual(parseSave(null));
+    expect(parseSave('[]').credits).toBe(0);
+    const save = parseSave(JSON.stringify({ credits: -5, reputation: '9', bests: { a: 12.5, b: 'x', c: -1 }, medals: { a: 'gold', b: 'platin' } }));
+    expect(save).toMatchObject({ credits: 0, reputation: 0, bests: { a: 12.5 }, medals: { a: 'gold' } });
+    expect(Object.keys(save.bests)).toEqual(['a']);
+    expect(Object.keys(save.medals)).toEqual(['a']);
   });
 });
 
@@ -185,6 +281,17 @@ describe('rota ve etkinlik derlemesi', () => {
     expect(made.targets[0]).toBeLessThan(made.targets[1]);
     expect(made.targets[1]).toBeLessThan(made.targets[2]);
     expect(made.route).toEqual([0, 0, 3000, 0, 3000, 3000]);
+
+    // Hız noktası: tek kapı yaklaşma yolunun sonunda, hedefler plandan.
+    const [speed] = buildEvents(
+      [{ id: 'hiz', name: 'Hız', kind: 'speed', stops: [[0, 0], [300, 0]], targets: [180, 150, 120] }],
+      roads,
+      () => 3,
+    );
+    expect(speed!.gates).toHaveLength(1);
+    expect(speed!.targets).toEqual([180, 150, 120]);
+    expect(speed!.start).toMatchObject({ x: 300, z: 0, y: 3 });
+    expect(() => buildEvents([{ id: 'h', name: 'Hedefsiz', kind: 'speed', stops: [[0, 0], [300, 0]] }], roads, () => 0)).toThrow(/Hedefsiz/);
 
     expect(() => buildEvents([{ id: 'x', name: 'Kopuk', kind: 'trial', stops: [[0, 0], [0, 0]] }], roads, () => 0)).toThrow(/Kopuk/);
   });
