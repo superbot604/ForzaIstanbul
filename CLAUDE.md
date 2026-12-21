@@ -35,8 +35,9 @@ Bu depo tek bir oyun içerir: İstanbul'da geçen, tarayıcıda çalışan açı
 - Köprü tabliyesi araziye serilmez: yüksekliği yol kaydındaki `e` alanından okunur (`heightAlongLine`),
   derinlik yazan yapı ağına (`structures`) eklenir ve çarpışma ağına girer. Bina ağında yalnızca binalar
   durur; cephe deseni `uv` özniteliğinden okunur (`u` pencere aralığı, `v` çatıdan aşağı kat).
-- Şehir malzemeleri `src/world/cityMaterials.ts` içindedir: ayrıntılı ve yalın iki takım vardır,
-  kalite ayarının `surfaceDetail` alanı seçer. Karo ağına malzeme `slot` adıyla bağlanır.
+- Şehir malzemeleri `src/world/cityMaterials.ts` içindedir: kalite ayarına göre takım kurulur,
+  kalite ayarının `surfaceDetail` ve `water` alanları seçer. Karo ağına malzeme `slot` adıyla bağlanır.
+  Deniz düz bir yüzeydir; dalga yalnızca malzemenin normalinde yaşar ve oyun mantığına girmez.
 - Ağaçlar karo geometrisinde dünya ızgarasına göre serpilir (aynı karo hep aynı ağaçları verir) ve
   ortak tek geometriyle, karo başına bir `InstancedMesh` olarak çizilir; çarpışmaları yoktur.
 - Ham veri (`data/osm/`, `data/dem/`) depoya girmez: `npm run map:fetch`, `npm run map:dem`, `npm run map:build`.

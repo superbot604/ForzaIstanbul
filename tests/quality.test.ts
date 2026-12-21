@@ -24,7 +24,7 @@ describe('kalite ayarları', () => {
     expect(isQuality('Orta')).toBe(false);
     const ratios = QUALITY_LEVELS.map((level) => QUALITY[level].maxPixelRatio);
     expect(ratios).toEqual([...ratios].sort((a, b) => a - b));
-    expect(QUALITY.low).toMatchObject({ bloom: false, ambientOcclusion: false, surfaceDetail: false });
+    expect(QUALITY.low).toMatchObject({ bloom: false, ambientOcclusion: false, surfaceDetail: false, water: false });
     expect(QUALITY.high).toMatchObject({ bloom: true, ambientOcclusion: true });
   });
 });

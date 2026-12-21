@@ -12,12 +12,14 @@ export interface QualitySettings {
   ambientOcclusion: boolean;
   /** Yüzey ayrıntısı: pencereli cepheler ve zemin dokusu. */
   surfaceDetail: boolean;
+  /** Dalgalı, yansımalı deniz. */
+  water: boolean;
 }
 
 export const QUALITY: Record<Quality, QualitySettings> = {
-  low: { label: 'Düşük', maxPixelRatio: 1, bloom: false, ambientOcclusion: false, surfaceDetail: false },
-  medium: { label: 'Orta', maxPixelRatio: 1.5, bloom: true, ambientOcclusion: false, surfaceDetail: true },
-  high: { label: 'Yüksek', maxPixelRatio: 2, bloom: true, ambientOcclusion: true, surfaceDetail: true },
+  low: { label: 'Düşük', maxPixelRatio: 1, bloom: false, ambientOcclusion: false, surfaceDetail: false, water: false },
+  medium: { label: 'Orta', maxPixelRatio: 1.5, bloom: true, ambientOcclusion: false, surfaceDetail: true, water: true },
+  high: { label: 'Yüksek', maxPixelRatio: 2, bloom: true, ambientOcclusion: true, surfaceDetail: true, water: true },
 };
 
 export function isQuality(value: unknown): value is Quality {
