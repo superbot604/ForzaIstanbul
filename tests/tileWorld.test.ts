@@ -61,14 +61,15 @@ describe('karo geometrisi', () => {
   const ground = heightSampler(tile.x, tile.z, decodeHeights(tile.h));
 
   it('her katmanı üretir ve dünya koordinatına taşır', () => {
-    for (const mesh of [geometry.areas, geometry.pavements, geometry.roads, geometry.buildings]) {
+    for (const mesh of [geometry.areas, geometry.pavements, geometry.roads, geometry.buildings, geometry.structures]) {
       expect(mesh).not.toBeNull();
       expect(mesh!.positions.length).toBe(mesh!.normals.length);
       expect(mesh!.positions.length).toBe(mesh!.colors.length);
       expect(Math.max(...mesh!.indices)).toBeLessThan(mesh!.positions.length / 3);
       expect(mesh!.positions.every(Number.isFinite)).toBe(true);
     }
-    const xs = geometry.buildings!.positions.filter((_, i) => i % 3 === 0);
+    // Rıhtım duvarı karoyu boydan boya geçer ve yapı ağındadır.
+    const xs = geometry.structures!.positions.filter((_, i) => i % 3 === 0);
     expect(Math.min(...xs)).toBeCloseTo(originX, 3);
     expect(Math.max(...xs)).toBeCloseTo(originX + TILE_SIZE, 3);
   });
@@ -245,12 +246,13 @@ describe('karo çarpışması', () => {
 
   it('köprü tabliyesi zeminden yukarıda kurulur, ayakları zemine iner', () => {
     const geometry = buildTileGeometry(bridged, '0_0');
-    // Köprü yolu araziye serilmez; tabliye bina ağındadır.
+    // Köprü yolu araziye serilmez; tabliye yapı ağındadır.
     expect(geometry.roads).toBeNull();
-    const heights = geometry.buildings!.positions.filter((_, i) => i % 3 === 1);
+    const heights = geometry.structures!.positions.filter((_, i) => i % 3 === 1);
     expect(Math.max(...heights)).toBeCloseTo(11, 3);
     expect(Math.min(...heights)).toBeLessThan(2);
-    expectConsistentWinding(geometry.buildings!);
+    expectConsistentWinding(geometry.structures!);
+    expect(geometry.buildings).toBeNull();
     // Kurtarma noktaları tabliyenin üstündedir.
     expect(geometry.recovery[1]).toBeCloseTo(10, 3);
   });

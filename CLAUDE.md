@@ -33,7 +33,12 @@ Bu depo tek bir oyun içerir: İstanbul'da geçen, tarayıcıda çalışan açı
 - Yükseklik tek kaynaktan okunur: karodaki `h` ızgarası (`heightSampler`). Çizim ve fizik zemini aynı
   ızgaradan kurulur; yeni bir nesne zemine `heightSampler` ile oturtulur, elle yükseklik yazılmaz.
 - Köprü tabliyesi araziye serilmez: yüksekliği yol kaydındaki `e` alanından okunur (`heightAlongLine`),
-  derinlik yazan bina ağına eklenir ve çarpışma ağına girer.
+  derinlik yazan yapı ağına (`structures`) eklenir ve çarpışma ağına girer. Bina ağında yalnızca binalar
+  durur; cephe deseni `uv` özniteliğinden okunur (`u` pencere aralığı, `v` çatıdan aşağı kat).
+- Şehir malzemeleri `src/world/cityMaterials.ts` içindedir: ayrıntılı ve yalın iki takım vardır,
+  kalite ayarının `surfaceDetail` alanı seçer. Karo ağına malzeme `slot` adıyla bağlanır.
+- Ağaçlar karo geometrisinde dünya ızgarasına göre serpilir (aynı karo hep aynı ağaçları verir) ve
+  ortak tek geometriyle, karo başına bir `InstancedMesh` olarak çizilir; çarpışmaları yoktur.
 - Ham veri (`data/osm/`, `data/dem/`) depoya girmez: `npm run map:fetch`, `npm run map:dem`, `npm run map:build`.
 - Kare `src/render/pipeline.ts` üzerinden çizilir; kalite ayarlarının sayıları yalnızca
   `src/config/quality.ts` içinde durur. Yeni efekt bir kalite ayarına bağlanır ve Düşük ayarda kapalıdır.
