@@ -3,7 +3,7 @@ import { FixedStepLoop } from './core/loop';
 import { PoseBuffer } from './core/poseBuffer';
 import { InputSource } from './input/input';
 import { createPhysicsWorld, initPhysics } from './physics/world';
-import { ChaseCamera, OVERVIEW_CAMERA } from './render/chaseCamera';
+import { ChaseCamera, OVERVIEW_CAMERA, SHOWCASE_CAMERA } from './render/chaseCamera';
 import {
   cameFromWebGPUFallback,
   createRenderer,
@@ -11,10 +11,15 @@ import {
   webglFallbackUrl,
   type BackendName,
 } from './render/renderer';
+import { createFramePipeline } from './render/pipeline';
+import { QUALITY, initialQuality, nextQuality, type Quality } from './config/quality';
 import { createCarVisual } from './vehicle/carVisual';
 import { Vehicle } from './vehicle/vehicle';
 import { createCityWorld } from './world/cityWorld';
 import { createTestTrackWorld } from './world/testTrackWorld';
+
+/** Araç bu yüksekliğin (m) altına inerse suya ya da boşluğa düşmüş sayılır; deniz tabanı -2 m'dedir. */
+const SUNK_HEIGHT = -1;
 
 /** Otomatik testlerin okuduğu durum. Oyun mantığı buna bağlı değildir. */
 interface DebugState {
@@ -26,6 +31,10 @@ interface DebugState {
   steps: number;
   /** Aracın hızı (km/sa). */
   speedKmh: number;
+  /** Seçili kalite ayarı. */
+  quality: string;
+  /** Aracın yüksekliği (m). */
+  height: number;
   /** Yüklü harita karosu sayısı. */
   tiles: number;
   /** Son birkaç saniyedeki en uzun kare süresi (ms). */
@@ -51,6 +60,8 @@ const state: DebugState = {
   frames: 0,
   steps: 0,
   speedKmh: 0,
+  quality: '',
+  height: 0,
   tiles: 0,
   worstFrameMs: 0,
   error: null,
@@ -83,6 +94,7 @@ async function start(): Promise<void> {
   // `?world=test` sürüş hissini ayarlamak için Faz 1 test pistini açar; varsayılan şehirdir.
   const useTestTrack = new URLSearchParams(location.search).get('world') === 'test';
   const world = useTestTrack ? createTestTrackWorld(physics) : await createCityWorld(physics);
+  world.attach(renderer);
   const vehicle = new Vehicle(physics, world.spawn);
 
   const car = createCarVisual(vehicle.tuning);
@@ -101,16 +113,48 @@ async function start(): Promise<void> {
     location.replace(webglFallbackUrl(location.href));
   });
 
-  // C tuşu takip kamerası ile kuşbakışı arasında geçer.
-  let overview = false;
+  // C tuşu kamera görünümleri arasında geçer: takip, yakın çekim (aracı önden ve yandan gösterir), kuşbakışı.
+  const views = [{}, SHOWCASE_CAMERA, OVERVIEW_CAMERA];
+  let view = 0;
+  // `?cam=açı,uzaklık,yükseklik` (derece, metre): ekran görüntüsü için sabit bir bakış açısı verir.
+  const cam = new URLSearchParams(location.search).get('cam')?.split(',').map(Number) ?? [];
+  if (cam.length === 3 && cam.every(Number.isFinite)) {
+    chase.configure({ yawOffset: (cam[0]! * Math.PI) / 180, distance: cam[1]!, height: cam[2]!, lookHeight: 0.1, speedFov: 0 });
+  }
   window.addEventListener('keydown', (event) => {
     if (event.code !== 'KeyC' || event.repeat) return;
-    overview = !overview;
-    chase.configure(overview ? OVERVIEW_CAMERA : {});
+    view = (view + 1) % views.length;
+    chase.configure(views[view]);
+  });
+
+  // Kalite: K tuşu Düşük, Orta, Yüksek arasında geçer; seçim tarayıcıda saklanır.
+  const QUALITY_KEY = 'istanbul-yaris.kalite';
+  const readStored = () => {
+    try {
+      return localStorage.getItem(QUALITY_KEY);
+    } catch {
+      return null;
+    }
+  };
+  let quality: Quality = initialQuality(location.search, readStored(), context.backend);
+  let pipeline = createFramePipeline(renderer, world.scene, camera, quality);
+  state.quality = quality;
+  window.addEventListener('keydown', (event) => {
+    if (event.code !== 'KeyK' || event.repeat) return;
+    quality = nextQuality(quality);
+    state.quality = quality;
+    try {
+      localStorage.setItem(QUALITY_KEY, quality);
+    } catch {
+      // Saklama kapalıysa seçim yalnızca bu oturumda geçerlidir.
+    }
+    pipeline.dispose();
+    pipeline = createFramePipeline(renderer, world.scene, camera, quality);
+    context.resize(QUALITY[quality].maxPixelRatio);
   });
 
   const onResize = () => {
-    context.resize();
+    context.resize(QUALITY[quality].maxPixelRatio);
     camera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
     camera.updateProjectionMatrix();
   };
@@ -148,22 +192,48 @@ async function start(): Promise<void> {
     chase.snap();
   }
 
+  /**
+   * Aracı en yakın yola, baktığı yöne dönük koyar. Yakında yol yoksa (test pisti) elle istenen
+   * kurtarma aracı olduğu yerde düzeltir, düşen araç başlangıca döner.
+   */
+  function returnToRoad(fallen: boolean): void {
+    const position = vehicle.body.translation();
+    const pose = world.recoveryPose(position.x, position.z, vehicle.heading());
+    if (pose) vehicle.place(pose);
+    else if (fallen) vehicle.place(world.spawn);
+    else vehicle.recover();
+    teleported();
+  }
+
+  // `?at=x,z`: araç verilen dünya koordinatına (m) en yakın yolda başlar. Deneme ve hata ayıklama içindir.
+  const at = new URLSearchParams(location.search).get('at')?.split(',').map(Number) ?? [];
+  let warp = at.length === 2 && at.every(Number.isFinite) ? { x: at[0]!, z: at[1]! } : null;
+
   function update(dt: number): void {
+    if (warp) {
+      // Hedefin çevresindeki karolar yüklenene kadar araç hedefin üstünde bekletilir.
+      const pose = world.recoveryPose(warp.x, warp.z, 0);
+      if (pose && Math.hypot(pose.position.x - warp.x, pose.position.z - warp.z) < 80) {
+        vehicle.place(pose);
+        warp = null;
+      } else {
+        vehicle.place({ position: { x: warp.x, y: 500, z: warp.z }, rotation: { x: 0, y: 0, z: 0, w: 1 } });
+      }
+      teleported();
+    }
     const drive = input.read();
     // Tuş basılı tutulurken her adımda yeniden düzeltme yapılmasın.
     if (drive.reset && !resetHeld) {
-      vehicle.recover();
-      teleported();
+      returnToRoad(false);
     }
     resetHeld = drive.reset;
 
     vehicle.update(drive, dt);
     physics.step();
 
-    // Araç pistten düşerse başlangıca döner.
-    if (vehicle.body.translation().y < -30) {
-      vehicle.place(world.spawn);
-      teleported();
+    // Araç suya ya da dünyanın dışına düşerse yola geri konur.
+    if (vehicle.body.translation().y < SUNK_HEIGHT) {
+      returnToRoad(true);
     } else {
       carPose.capture();
     }
@@ -177,9 +247,10 @@ async function start(): Promise<void> {
 
     chase.update(car.root.position, car.root.quaternion, vehicle.forwardSpeed(), frameDt);
     world.beforeRender(alpha, car.root.position, vehicle.body.linvel());
-    renderer.render(world.scene, camera);
+    pipeline.render();
     state.frames++;
     state.speedKmh = vehicle.speedKmh();
+    state.height = vehicle.body.translation().y;
 
     // Göstergeleri saniyede birkaç kez güncelle; her karede DOM'a yazmak gereksiz iş.
     hudTimer += frameDt;
@@ -201,7 +272,7 @@ async function start(): Promise<void> {
           context.backend === 'webgpu' ? 'WebGPU' : state.fellBack ? 'WebGL 2 (WebGPU kullanılamadı)' : 'WebGL 2';
         const extra = world.status();
         hud.textContent =
-          `${label}\n${fps.toFixed(0)} kare/sn · en uzun kare ${state.worstFrameMs.toFixed(0)} ms` + (extra ? `\n${extra}` : '');
+          `${label} · ${QUALITY[quality].label}\n${fps.toFixed(0)} kare/sn · en uzun kare ${state.worstFrameMs.toFixed(0)} ms` + (extra ? `\n${extra}` : '');
       }
       hudTimer = 0;
       hudFrames = 0;

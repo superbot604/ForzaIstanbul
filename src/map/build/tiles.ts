@@ -2,6 +2,7 @@ import {
   TILE_FORMAT_VERSION, TILE_SIZE, TILE_UNIT, encodeHeights, tileIndex, tileKey,
   type Coords, type MapManifest, type Tile,
 } from '../tileFormat.ts';
+import { bridgeDecks, lowerUnderDecks, type BridgeDeck } from './bridges.ts';
 import { seaPolygons } from './coastline.ts';
 import {
   centroid, clipPolygon, clipPolyline, polylineLength, signedArea, simplify,
@@ -12,6 +13,7 @@ import {
   applySea, carveRoads, createHeightGrid, flatGrid, removeSpikes, sampleGrid, smoothGrid, tileHeights,
   type DemGrid, type HeightGrid,
 } from './terrain.ts';
+import { heightAlongLine } from '../lineHeight.ts';
 import { createProjection } from '../projection.ts';
 
 export interface BuildOptions {
@@ -98,9 +100,14 @@ export function buildTiles(features: MapFeatures, options: BuildOptions): BuiltM
     ? smoothGrid(createHeightGrid(removeSpikes(options.dem), createProjection(options.origin), tileRange), DEM_SMOOTHING)
     : flatGrid(tileRange, 2);
   const carved = features.roads
-    .filter((road) => road.kind !== 'path')
-    .map((road) => ({ line: road.line, width: road.width, bridge: road.bridge, tunnel: road.tunnel }));
-  heights = applySea(carveRoads(heights, carved), sea);
+    .filter((road) => road.kind !== 'path' && !(road.tunnel && road.kind === 'pedestrian'))
+    .map((road) => ({ line: road.line, width: road.width, bridge: road.bridge, tunnel: false }));
+  heights = carveRoads(heights, carved);
+  // Köprüler araziden bağımsızdır: tabliye yükseklikleri yollara oturmuş zeminden hesaplanır.
+  const ground = heights;
+  const decks = new Map<number, BridgeDeck>();
+  for (const deck of bridgeDecks(features.roads, (x, z) => sampleGrid(ground, x, z))) decks.set(deck.road.id, deck);
+  heights = applySea(lowerUnderDecks(heights, [...decks.values()]), sea);
 
   const areas = [
     ...sea.map((ring) => ({ kind: 'sea' as const, ring })),
@@ -130,15 +137,26 @@ export function buildTiles(features: MapFeatures, options: BuildOptions): BuiltM
       };
 
       for (const road of features.roads) {
+        // Yaya alt geçitleri yeraltındadır, yüzeyde çizilmez. Araç tünelleri şimdilik zemindeki yol
+        // gibi işlenir; pilot bölgede yalnızca birkaç metrelik iki geçit var.
+        if (road.tunnel && (road.kind === 'path' || road.kind === 'pedestrian')) continue;
+        const deck = decks.get(road.id);
+        const flatLine = deck ? road.line.flat() : null;
         for (const piece of clipPolyline(road.line, rect)) {
           const p = encode(simplify(piece, 0.25), originX, originZ);
           if (p.length < 4) continue;
+          const e: number[] = [];
+          if (deck && flatLine) {
+            for (let i = 0; i < p.length; i += 2) {
+              e.push(Math.round(heightAlongLine(flatLine, deck.heights, originX + p[i]! * TILE_UNIT, originZ + p[i + 1]! * TILE_UNIT) * 100));
+            }
+          }
           tile.roads.push({
             k: road.kind,
             w: Math.round(road.width * 10) / 10,
             p,
-            ...(road.tunnel ? { t: 1 as const } : {}),
             ...(road.bridge ? { b: 1 as const } : {}),
+            ...(deck ? { e } : {}),
           });
         }
       }

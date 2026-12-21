@@ -152,8 +152,8 @@ export function resample(line: readonly Point[], step: number): Point[] {
 
 /**
  * Araziyi yollara oturtur: yolun çevresindeki zemin, yolun boyuna yumuşatılmış yüksekliğine çekilir.
- * Böylece yol enine düz olur, yamaçta yana yatmaz. Köprüler iki ucu arasında düz bir dolgu olur;
- * tüneller araziye dokunmaz.
+ * Böylece yol enine düz olur, yamaçta yana yatmaz. Köprüler ve tüneller araziye dokunmaz;
+ * köprülerin tabliyesi ayrıca hesaplanır (`bridges.ts`).
  */
 export function carveRoads(grid: HeightGrid, roads: readonly CarveRoad[]): HeightGrid {
   const STEP = 2;
@@ -167,26 +167,19 @@ export function carveRoads(grid: HeightGrid, roads: readonly CarveRoad[]): Heigh
   const strongest = new Float32Array(grid.data.length);
 
   for (const road of roads) {
-    if (road.tunnel || road.line.length < 2) continue;
+    if (road.tunnel || road.bridge || road.line.length < 2) continue;
     const points = resample(road.line, STEP);
     const raw = points.map(([x, z]) => sampleGrid(grid, x, z));
-    let profile: number[];
-    if (road.bridge) {
-      const first = raw[0]!;
-      const last = raw[raw.length - 1]!;
-      profile = raw.map((_, i) => first + ((last - first) * i) / Math.max(1, raw.length - 1));
-    } else {
-      const reach = Math.round(PROFILE_WINDOW / STEP);
-      profile = raw.map((_, i) => {
-        let total = 0;
-        let count = 0;
-        for (let k = Math.max(0, i - reach); k <= Math.min(raw.length - 1, i + reach); k++) {
-          total += raw[k]!;
-          count++;
-        }
-        return total / count;
-      });
-    }
+    const window = Math.round(PROFILE_WINDOW / STEP);
+    const profile = raw.map((_, i) => {
+      let total = 0;
+      let count = 0;
+      for (let k = Math.max(0, i - window); k <= Math.min(raw.length - 1, i + window); k++) {
+        total += raw[k]!;
+        count++;
+      }
+      return total / count;
+    });
 
     const flat = road.width / 2 + 1.5;
     const reach = flat + BLEND;

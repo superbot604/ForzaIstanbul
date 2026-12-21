@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildTiles } from '../src/map/build/tiles';
-import { extractFeatures, type OsmElement } from '../src/map/build/osm';
+import { bridgeDecks, lowerUnderDecks } from '../src/map/build/bridges';
+import { extractFeatures, type OsmElement, type RoadFeature } from '../src/map/build/osm';
 import {
   applySea, carveRoads, createHeightGrid, flatGrid, removeSpikes, sampleGrid, smoothGrid, tileHeights,
   type DemGrid, type HeightGrid,
@@ -93,12 +94,56 @@ describe('yolları araziye oturtma', () => {
     expect(Array.from(carved.data)).toEqual(Array.from(hillside.data));
   });
 
-  it('köprü iki ucu arasında düz bir eğimle uzanır', () => {
-    // Ortasında 12 m derinliğinde vadi olan arazi.
-    const valley = shaped(flatGrid(ONE_TILE, 0), (x) => 20 - 12 * Math.max(0, 1 - Math.abs(x - 128) / 40));
-    const carved = carveRoads(valley, [{ line: [[40, 128], [216, 128]], width: 8, bridge: true, tunnel: false }]);
-    expect(sampleGrid(valley, 128, 128)).toBeCloseTo(8, 3);
-    expect(sampleGrid(carved, 128, 128)).toBeCloseTo(20, 1);
+  it('köprü araziye dokunmaz', () => {
+    const carved = carveRoads(hillside, [{ line: [[0, 100], [256, 100]], width: 8, bridge: true, tunnel: false }]);
+    expect(Array.from(carved.data)).toEqual(Array.from(hillside.data));
+  });
+});
+
+describe('köprü tabliyesi', () => {
+  const road = (id: number, line: [number, number][], bridge = false): RoadFeature => ({ id, kind: 'street', width: 8, tunnel: false, bridge, line });
+  // Ortasında 12 m derinliğinde vadi olan arazi; batıdan doğuya 4 m yükselir.
+  const ground = (x: number) => 20 + x / 64 - 12 * Math.max(0, 1 - Math.abs(x - 128) / 40);
+  const valley = shaped(flatGrid(ONE_TILE, 0), ground);
+  const sample = (x: number, z: number) => sampleGrid(valley, x, z);
+
+  it('zemine bağlanan iki uç arasında sabit eğimle uzanır', () => {
+    const roads = [road(1, [[0, 128], [64, 128]]), road(2, [[64, 128], [128, 128], [192, 128]], true), road(3, [[192, 128], [256, 128]])];
+    const [deck] = bridgeDecks(roads, sample);
+    expect(deck!.anchored).toEqual([true, true]);
+    expect(deck!.heights[0]).toBeCloseTo(21, 3);
+    expect(deck!.heights[1]).toBeCloseTo(22, 3);
+    expect(deck!.heights[2]).toBeCloseTo(23, 3);
+  });
+
+  it('art arda köprüler tek eğimle birleşir, boşta kalan uç düz devam eder', () => {
+    const chained = [
+      road(1, [[0, 128], [64, 128]]),
+      road(2, [[64, 128], [128, 128]], true),
+      road(3, [[128, 128], [192, 128]], true),
+      road(4, [[192, 128], [256, 128]]),
+    ];
+    const decks = bridgeDecks(chained, sample);
+    // Ortadaki birleşim vadinin dibinde değil, iki ucun ortalamasındadır.
+    expect(decks[0]!.heights[1]).toBeCloseTo(22, 2);
+    expect(decks[1]!.heights[0]).toBeCloseTo(22, 2);
+
+    const open = bridgeDecks([road(1, [[0, 128], [64, 128]]), road(2, [[64, 128], [128, 128], [200, 128]], true)], sample);
+    expect(open[0]!.anchored).toEqual([true, false]);
+    expect(open[0]!.heights).toEqual([open[0]!.heights[0], open[0]!.heights[0], open[0]!.heights[0]]);
+  });
+
+  it('tabliyenin altındaki arazi tabliyeye gömülmez, uçlara dokunulmaz', () => {
+    // Köprünün ortasında 6 m'lik tümsek: yükseklik verisi köprünün kendisini de ölçer.
+    const bump = shaped(flatGrid(ONE_TILE, 0), (x) => 20 + 6 * Math.max(0, 1 - Math.abs(x - 128) / 30));
+    const roads = [road(1, [[0, 128], [64, 128]]), road(2, [[64, 128], [192, 128]], true), road(3, [[192, 128], [256, 128]])];
+    const decks = bridgeDecks(roads, (x, z) => sampleGrid(bump, x, z));
+    const lowered = lowerUnderDecks(bump, decks);
+    expect(sampleGrid(lowered, 128, 128)).toBeLessThanOrEqual(19.5 + 1e-4);
+    expect(sampleGrid(lowered, 128, 128 + 3)).toBeLessThanOrEqual(19.5 + 1e-4);
+    // Uzaktaki arazi ve köprünün uçları değişmez.
+    expect(sampleGrid(lowered, 128, 128 + 30)).toBeCloseTo(26, 3);
+    expect(sampleGrid(lowered, 64, 128)).toBeCloseTo(20, 3);
   });
 });
 

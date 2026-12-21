@@ -4,6 +4,8 @@ import {
   HEIGHT_CELL, HEIGHT_CELLS, TILE_SIZE, TILE_UNIT, decodeHeights, heightSampler,
   type AreaKind, type Coords, type RoadKind, type Tile,
 } from '../map/tileFormat.ts';
+import { distanceToLine, heightAlongLine } from '../map/lineHeight.ts';
+import { addRecoveryPoints } from './roadRecovery.ts';
 
 /** Çizime hazır, birleştirilmiş üçgen verisi. Konumlar dünya koordinatındadır (m). */
 export interface MeshData {
@@ -41,6 +43,8 @@ export interface TileGeometry {
   roads: MeshData | null;
   buildings: MeshData | null;
   collider: ColliderData | null;
+  /** Aracın geri konabileceği yol noktaları (`roadRecovery.ts` biçiminde). */
+  recovery: Float32Array;
 }
 
 type Color = readonly [number, number, number];
@@ -84,6 +88,15 @@ const PAVEMENT_COLOR = hex(0x8d8b86);
 const TUNNEL_COLOR = hex(0x1b1c1e);
 const LINE_COLOR = hex(0xd8d4c4);
 const QUAY_COLOR = hex(0x77756f);
+const CONCRETE_COLOR = hex(0x8f8d88);
+/** Köprü tabliyesinin kalınlığı (m). */
+const DECK_THICKNESS = 0.9;
+/** Köprü korkuluğunun tabliyeden yüksekliği (m). */
+const RAILING_HEIGHT = 1;
+/** Köprü ayakları arasındaki uzaklık (m). */
+const PIER_SPACING = 28;
+/** Tabliye zeminden en az bu kadar yüksekteyse altına ayak konur (m). */
+const PIER_MIN_HEIGHT = 3.5;
 /** Kaldırımın yolun her iki yanından taşma payı (m). */
 const PAVEMENT_MARGIN = 1.8;
 /** Orta çizgi çizilen en dar yol (m). */
@@ -326,6 +339,98 @@ function addColliderWalls(vertices: number[], indices: number[], line: readonly 
   }
 }
 
+interface DeckContext {
+  /** Arazi yüksekliği. */
+  ground: Sampler;
+  /** Karodaki diğer köprüler: birleştikleri yerde korkuluk konmaz. */
+  otherDecks: readonly { line: readonly number[]; half: number }[];
+  /** Zemindeki yollar: üstlerine ayak konmaz. */
+  groundRoads: readonly { line: readonly number[]; half: number }[];
+  colliderVertices: number[];
+  colliderIndices: number[];
+}
+
+/**
+ * Köprü tabliyesini kurar: üst ve alt yüz, yan yüzler, korkuluklar ve ayaklar. Tabliye araziden
+ * bağımsızdır; yüksekliği orta çizginin köşelerindeki değerlerden (`elevations`, m) okunur.
+ * Üst yüz ve korkuluklar çarpışma ağına da eklenir.
+ */
+function addDeck(builder: MeshBuilder, source: readonly number[], elevations: readonly number[], width: number, surface: Color, context: DeckContext): void {
+  const line = densify(source, 6);
+  const count = line.length / 2;
+  if (count < 2) return;
+  const half = width / 2;
+  const left: number[] = [];
+  const right: number[] = [];
+  const tops: number[] = [];
+  for (let i = 0; i < count; i++) {
+    const x = line[i * 2]!, z = line[i * 2 + 1]!;
+    const a = Math.max(0, i - 1), b = Math.min(count - 1, i + 1);
+    let dx = line[b * 2]! - line[a * 2]!, dz = line[b * 2 + 1]! - line[a * 2 + 1]!;
+    const length = Math.hypot(dx, dz) || 1;
+    dx /= length; dz /= length;
+    left.push(x - dz * half, z + dx * half);
+    right.push(x + dz * half, z - dx * half);
+    tops.push(heightAlongLine(source, elevations, x, z));
+  }
+  const bottoms = tops.map((top) => top - DECK_THICKNESS);
+
+  // Üst ve alt yüz.
+  const base = builder.vertexCount;
+  for (let i = 0; i < count; i++) {
+    builder.vertex(left[i * 2]!, tops[i]!, left[i * 2 + 1]!, 0, 1, 0, surface);
+    builder.vertex(right[i * 2]!, tops[i]!, right[i * 2 + 1]!, 0, 1, 0, surface);
+    builder.vertex(left[i * 2]!, bottoms[i]!, left[i * 2 + 1]!, 0, -1, 0, CONCRETE_COLOR, 0.6);
+    builder.vertex(right[i * 2]!, bottoms[i]!, right[i * 2 + 1]!, 0, -1, 0, CONCRETE_COLOR, 0.6);
+  }
+  for (let i = 0; i + 1 < count; i++) {
+    const a = base + i * 4, b = a + 4;
+    builder.triangle(a, a + 1, b, 0, 1, 0);
+    builder.triangle(a + 1, b + 1, b, 0, 1, 0);
+    builder.triangle(a + 2, a + 3, b + 2, 0, -1, 0);
+    builder.triangle(a + 3, b + 3, b + 2, 0, -1, 0);
+    const first = context.colliderVertices.length / 3;
+    context.colliderVertices.push(
+      left[i * 2]!, tops[i]!, left[i * 2 + 1]!, right[i * 2]!, tops[i]!, right[i * 2 + 1]!,
+      right[i * 2 + 2]!, tops[i + 1]!, right[i * 2 + 3]!, left[i * 2 + 2]!, tops[i + 1]!, left[i * 2 + 3]!,
+    );
+    context.colliderIndices.push(first, first + 1, first + 2, first, first + 2, first + 3);
+  }
+
+  // Yan yüzler ve korkuluklar, parça parça: başka bir köprünün birleştiği yerde açık bırakılır.
+  const joins = (x: number, z: number) => context.otherDecks.some((other) => distanceToLine(other.line, x, z) < other.half - 0.3);
+  for (const edge of [left, right]) {
+    for (let i = 0; i + 1 < count; i++) {
+      const piece = [edge[i * 2]!, edge[i * 2 + 1]!, edge[i * 2 + 2]!, edge[i * 2 + 3]!];
+      if (joins((piece[0]! + piece[2]!) / 2, (piece[1]! + piece[3]!) / 2)) continue;
+      const low = [bottoms[i]!, bottoms[i + 1]!];
+      const high = [tops[i]! + RAILING_HEIGHT, tops[i + 1]! + RAILING_HEIGHT];
+      const back = [piece[2]!, piece[3]!, piece[0]!, piece[1]!];
+      addWalls(builder, piece, low, high, CONCRETE_COLOR, false);
+      addWalls(builder, back, [low[1]!, low[0]!], [high[1]!, high[0]!], CONCRETE_COLOR, false);
+      addColliderWalls(context.colliderVertices, context.colliderIndices, piece, low, [high[0]! + 0.5, high[1]! + 0.5], false);
+    }
+  }
+
+  // Ayaklar: tabliye zeminden yeterince yüksekteyse ve altında yol yoksa.
+  const size = Math.min(1.4, width * 0.35) / 2;
+  let travelled = PIER_SPACING / 2;
+  for (let i = 1; i < count; i++) {
+    travelled += Math.hypot(line[i * 2]! - line[i * 2 - 2]!, line[i * 2 + 1]! - line[i * 2 - 1]!);
+    if (travelled < PIER_SPACING) continue;
+    const x = line[i * 2]!, z = line[i * 2 + 1]!;
+    const foot = context.ground(x, z);
+    if (bottoms[i]! - foot < PIER_MIN_HEIGHT - DECK_THICKNESS) continue;
+    if (context.groundRoads.some((road) => distanceToLine(road.line, x, z) < road.half + size + 1)) continue;
+    travelled = 0;
+    const ring = [x - size, z - size, x + size, z - size, x + size, z + size, x - size, z + size];
+    const low = new Array<number>(4).fill(foot - FOUNDATION);
+    const high = new Array<number>(4).fill(bottoms[i]!);
+    addWalls(builder, ring, low, high, CONCRETE_COLOR, true);
+    addColliderWalls(context.colliderVertices, context.colliderIndices, ring, low, high, true);
+  }
+}
+
 /** Karonun arazi yüzeyi: her hücre iki üçgen. Deniz tabanı koyu renklidir. */
 function buildTerrain(builder: MeshBuilder, height: Sampler, originX: number, originZ: number): void {
   const nodes = HEIGHT_CELLS + 1;
@@ -343,6 +448,11 @@ function buildTerrain(builder: MeshBuilder, height: Sampler, originX: number, or
       builder.triangle(a + 1, a + nodes, a + nodes + 1, 0, 1, 0);
     }
   }
+}
+
+/** Köprü yolunun tabliye yükseklikleri (m); köprü değilse `null`. */
+function deckElevations(road: Tile['roads'][number]): number[] | null {
+  return road.e && road.e.length === road.p.length / 2 ? road.e.map((value) => value / 100) : null;
 }
 
 /**
@@ -379,21 +489,30 @@ export function buildTileGeometry(tile: Tile, key: string): TileGeometry {
   }
 
   const roadLines = tile.roads.map((road) => ({ road, line: toWorld(road.p, originX, originZ) }));
+  // Araç kurtarılırken konacağı noktalar: araç yolları, tüneller hariç.
+  const recovery: number[] = [];
+  for (const { road, line } of roadLines) {
+    if (road.k === 'pedestrian' || road.k === 'path' || road.t) continue;
+    const elevations = deckElevations(road);
+    const surface: Sampler = elevations ? (x, z) => heightAlongLine(line, elevations, x, z) : height;
+    addRecoveryPoints(recovery, densify(line, DRAPE_STEP), surface);
+  }
+
   const pavements = new MeshBuilder();
   for (const { road, line } of roadLines) {
     const drivable = road.k !== 'pedestrian' && road.k !== 'path' && road.k !== 'motorway' && road.k !== 'service';
-    if (drivable && !road.t) fillRibbon(pavements, height, line, road.w + PAVEMENT_MARGIN * 2, PAVEMENT_LIFT, PAVEMENT_COLOR);
+    if (drivable && !road.t && !road.e) fillRibbon(pavements, height, line, road.w + PAVEMENT_MARGIN * 2, PAVEMENT_LIFT, PAVEMENT_COLOR);
   }
 
   const roads = new MeshBuilder();
   for (const kind of ROAD_ORDER) {
     for (const { road, line } of roadLines) {
-      if (road.k === kind) fillRibbon(roads, height, line, road.w, ROAD_LIFT, road.t ? TUNNEL_COLOR : ROAD_COLORS[kind]);
+      if (road.k === kind && !road.e) fillRibbon(roads, height, line, road.w, ROAD_LIFT, road.t ? TUNNEL_COLOR : ROAD_COLORS[kind]);
     }
   }
   for (const { road, line } of roadLines) {
     const marked = road.k === 'primary' || road.k === 'secondary' || road.k === 'tertiary' || road.k === 'motorway';
-    if (marked && road.w >= CENTER_LINE_MIN_WIDTH) fillRibbon(roads, height, line, 0.18, LINE_LIFT, LINE_COLOR, false);
+    if (marked && !road.e && road.w >= CENTER_LINE_MIN_WIDTH) fillRibbon(roads, height, line, 0.18, LINE_LIFT, LINE_COLOR, false);
   }
 
   const buildings = new MeshBuilder();
@@ -416,6 +535,18 @@ export function buildTileGeometry(tile: Tile, key: string): TileGeometry {
     addWalls(buildings, ring, bottoms, new Array<number>(count).fill(top), wall, true);
     fillFlat(buildings, ring, top, roof);
     addColliderWalls(colliderVertices, colliderIndices, ring, bottoms, new Array<number>(count).fill(Math.min(top, high + COLLIDER_HEIGHT)), true);
+  }
+  // Köprüler: tabliye araziden bağımsız kurulur, üstünde sürülür.
+  const deckRoads = roadLines.filter(({ road }) => road.e);
+  const groundRoads = roadLines.filter(({ road }) => !road.e && !road.t && road.k !== 'path').map(({ road, line }) => ({ line, half: road.w / 2 }));
+  for (const { road, line } of deckRoads) {
+    addDeck(buildings, line, deckElevations(road)!, road.w, ROAD_COLORS[road.k], {
+      ground: height,
+      otherDecks: deckRoads.filter((other) => other.road !== road).map((other) => ({ line: other.line, half: other.road.w / 2 })),
+      groundRoads,
+      colliderVertices,
+      colliderIndices,
+    });
   }
   for (const barrier of tile.barriers) {
     const line = densify(toWorld(barrier.p, originX, originZ), DRAPE_STEP);
@@ -446,12 +577,13 @@ export function buildTileGeometry(tile: Tile, key: string): TileGeometry {
     collider: colliderIndices.length
       ? { vertices: new Float32Array(colliderVertices), indices: new Uint32Array(colliderIndices) }
       : null,
+    recovery: new Float32Array(recovery),
   };
 }
 
 /** Bir karo geometrisindeki, iş parçacıkları arasında kopyalanmadan taşınabilen tamponlar. */
 export function transferables(geometry: TileGeometry): ArrayBuffer[] {
-  const buffers: ArrayBuffer[] = [geometry.terrainCollider.heights.buffer as ArrayBuffer];
+  const buffers: ArrayBuffer[] = [geometry.terrainCollider.heights.buffer as ArrayBuffer, geometry.recovery.buffer as ArrayBuffer];
   for (const mesh of [geometry.terrain, geometry.sea, geometry.areas, geometry.pavements, geometry.roads, geometry.buildings]) {
     if (mesh) buffers.push(mesh.positions.buffer as ArrayBuffer, mesh.normals.buffer as ArrayBuffer, mesh.colors.buffer as ArrayBuffer, mesh.indices.buffer as ArrayBuffer);
   }

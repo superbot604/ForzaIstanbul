@@ -14,6 +14,8 @@ export function damp(current: number, target: number, rate: number, dt: number):
 export interface ChaseCameraOptions {
   distance: number;
   height: number;
+  /** Kameranın aracın arkasından yana kayma açısı (rad): 0 tam arka, π tam ön. */
+  yawOffset: number;
   /** Kameranın baktığı noktanın araç merkezinden yüksekliği. */
   lookHeight: number;
   /** Aracın yönünü izleme hızı (1/s). Küçük değer kaymada aracın yanını gösterir. */
@@ -28,6 +30,7 @@ export interface ChaseCameraOptions {
 const DEFAULTS: ChaseCameraOptions = {
   distance: 7.2,
   height: 2.5,
+  yawOffset: 0,
   lookHeight: 1,
   yawRate: 4.5,
   baseFov: 55,
@@ -37,6 +40,9 @@ const DEFAULTS: ChaseCameraOptions = {
 
 /** Kuşbakışı görünüm: sokak düzenini ve karoların yüklenmesini görmek için. */
 export const OVERVIEW_CAMERA: Partial<ChaseCameraOptions> = { distance: 70, height: 85, lookHeight: 0, speedFov: 0 };
+
+/** Yakın çekim: aracı ön çaprazdan gösterir. */
+export const SHOWCASE_CAMERA: Partial<ChaseCameraOptions> = { distance: 5.2, height: 1.3, lookHeight: 0.1, yawOffset: Math.PI * 0.8, speedFov: 0 };
 
 const forward = new THREE.Vector3();
 
@@ -69,10 +75,11 @@ export class ChaseCamera {
 
     const pull = Math.min(1, Math.abs(speed) / o.speedForMaxFov);
     const distance = o.distance + pull * 1.2;
+    const angle = this.yaw + o.yawOffset;
     this.camera.position.set(
-      position.x - Math.sin(this.yaw) * distance,
+      position.x - Math.sin(angle) * distance,
       position.y + o.height,
-      position.z - Math.cos(this.yaw) * distance,
+      position.z - Math.cos(angle) * distance,
     );
     this.camera.lookAt(position.x, position.y + o.lookHeight, position.z);
 

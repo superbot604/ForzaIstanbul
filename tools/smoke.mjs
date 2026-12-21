@@ -23,6 +23,8 @@ const cases = [
   { name: 'otomatik', query: '', expect: null, tiles: true },
   { name: 'webgl-zorla', query: '?renderer=webgl', expect: 'webgl2', tiles: true },
   { name: 'test-pisti', query: '?renderer=webgl&world=test', expect: 'webgl2', tiles: false },
+  // Yüksek kalite: ortam gölgelemesi ve bloom hattı kurulup kare çiziyor mu.
+  { name: 'yuksek-kalite', query: '?renderer=webgl&world=test&quality=high', expect: 'webgl2', tiles: false, quality: 'high' },
 ];
 
 let failed = false;
@@ -62,6 +64,10 @@ try {
         throw new Error(`beklenen çizim yolu ${testCase.expect}, gelen ${state.backend}`);
       }
 
+      if (testCase.quality && state.quality !== testCase.quality) {
+        throw new Error(`beklenen kalite ${testCase.quality}, gelen ${state.quality}`);
+      }
+
       // Şehirde harita karoları yüklenmiş olmalı.
       if (testCase.tiles && !(state.tiles > 0)) throw new Error('harita karosu yüklenmedi');
 
@@ -70,6 +76,15 @@ try {
       await page.waitForFunction(() => window.__race.speedKmh > 15, null, { timeout: 60_000 });
       await page.keyboard.up('KeyW');
       const speed = await page.evaluate(() => window.__race.speedKmh);
+
+      // Kurtarma: şehirde R aracı en yakın yola, durmuş halde koyar.
+      if (testCase.tiles) {
+        await page.keyboard.down('KeyR');
+        await page.waitForFunction(() => window.__race.speedKmh < 5, null, { timeout: 10_000 });
+        await page.keyboard.up('KeyR');
+        const height = await page.evaluate(() => window.__race.height);
+        if (!(height > 1)) throw new Error(`kurtarılan araç yolda değil (yükseklik ${height.toFixed(1)} m)`);
+      }
 
       // Görüntünün gerçekten çizildiğini doğrula: sahne tek renk (boş) olmamalı.
       // Ekrandaki tuval yerine ara belleğe çizilip okunur, çünkü ekran kartı olmayan

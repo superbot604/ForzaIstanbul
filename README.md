@@ -25,6 +25,17 @@ için `CHROMIUM_PATH`, ekran görüntüsü kaydetmek için `SMOKE_SHOTS=klasör`
 Oyun WebGPU ile açılır. WebGPU yoksa ya da cihaz çalışırken kaybolursa kendiliğinden WebGL 2'ye
 düşer. `?renderer=webgl` WebGL 2 yolunu elle zorlar. Sol üstteki gösterge etkin yolu yazar.
 
+## Kalite ayarları
+
+K tuşu Düşük, Orta ve Yüksek arasında geçer; seçim tarayıcıda saklanır, `?quality=low|medium|high`
+ile de verilebilir. Varsayılan WebGPU'da Yüksek, WebGL 2 yedeğinde Ortadır.
+
+| Ayar | Piksel oranı sınırı | Bloom | Ortam gölgelemesi |
+|---|---|---|---|
+| Düşük | 1 | Yok | Yok |
+| Orta | 1,5 | Var | Yok |
+| Yüksek | 2 | Var | Var |
+
 ## Harita
 
 Oyun, Beşiktaş–Ortaköy sahil hattının (yaklaşık 2 km × 2 km) gerçek sokaklarında açılır.
@@ -41,9 +52,17 @@ yükseklik ızgarası taşır; arazi, yollar, kaldırımlar ve alanlar bu ızgar
 en alçak köşelerinin altından başlar. Derleme sırasında arazi yolların altında enine düzlenir, böylece
 yol yamaçta yana yatmaz. Fizik zemini aynı ızgaradan kurulur.
 
-Bilinen sınırlar: kaynak bir yüzey modelidir (bina ve ağaç tepelerini de ölçer), bu yüzden sık yapılı
-yerlerde zemin gerçeğinden birkaç metre yüksek çıkabilir. Köprüler şimdilik iki ucu arasında dolgu,
-tüneller yüzeyde koyu renkli yoldur; gerçek köprü ve tünel geometrisi Faz 2'nin sonraki adımıdır.
+Köprüler ve viyadükler araziden bağımsızdır: tabliye, zemine bağlandığı uçlar arasında sabit eğimle
+uzanır, korkulukları ve ayakları vardır, altından geçen yollar açık kalır. Tabliyenin yüksekliği
+karodaki yol kaydında (`e`) durur. Bölge sınırında kesilen viyadük, son bilinen yüksekliğinde düz devam eder.
+
+Bilinen sınırlar: yükseklik kaynağı bir yüzey modelidir (bina, ağaç ve köprü üstlerini de ölçer). Sık
+yapılı yerlerde zemin gerçeğinden birkaç metre yüksek çıkabilir; viyadüğün altındaki arazi yer yer
+tabliyeye kadar yükselir. Yaya alt geçitleri çizilmez. Pilot bölgede araç tüneli yok sayılacak kadar
+kısadır (12 m ve 18 m) ve zemindeki yol gibi işlenir; gerçek tünel geometrisi, tüneli olan bir bölge
+eklendiğinde yapılacaktır.
+
+`?at=x,z` aracı verilen dünya koordinatına (metre) en yakın yolda başlatır; deneme içindir.
 
 ## Kontroller
 
@@ -53,8 +72,9 @@ tüneller yüzeyde koyu renkli yoldur; gerçek köprü ve tünel geometrisi Faz 
 | Fren, durunca geri vites | S ya da aşağı ok | Sol tetik |
 | Direksiyon | A / D ya da sol / sağ ok | Sol çubuk ya da yön tuşları |
 | El freni | Boşluk | Alt düğme (A / çarpı) |
-| Aracı düzelt | R | Üst düğme (Y / üçgen) |
-| Kamera: takip / kuşbakışı | C | |
+| En yakın yola dön (suya düşen araç kendiliğinden döner) | R | Üst düğme (Y / üçgen) |
+| Kamera: takip / yakın çekim / kuşbakışı | C | |
+| Kalite: Düşük / Orta / Yüksek | K | |
 
 ## Sürüş hissini ayarlama
 
@@ -86,8 +106,8 @@ gibi sınırları denetler; ayar bu sınırların dışına çıkarsa test kalı
 |---|---|---|---|
 | 0. Temel | Çalışan boş iskelet | Boş sahne iki çizim yolunda açılıyor ve yayında | Tamamlandı |
 | 1. Sürüş prototipi | Sürüş hissini bulmak | Test pistinde araç 60 karede sürülüyor, his onaylı | Sürüyor (his onayı bekliyor) |
-| 2. Harita hattı | Gerçek İstanbul'da sürmek | Pilot bölge 50 ms'yi aşan takılma olmadan sürülüyor | Sürüyor (sokaklar ve yükseklik hazır; sırada köprü, tünel ve takılma ölçümü) |
-| 3. Görsel dilim | Hedef kaliteyi göstermek | Pilot bölge Yüksek ayarda bütçeler içinde | |
+| 2. Harita hattı | Gerçek İstanbul'da sürmek | Pilot bölge 50 ms'yi aşan takılma olmadan sürülüyor | Tamamlandı (gerçek tarayıcıda en uzun kare 25 ms; tünel geometrisi tüneli olan bölgeye ertelendi) |
+| 3. Görsel dilim | Hedef kaliteyi göstermek | Pilot bölge Yüksek ayarda bütçeler içinde | Sürüyor (ışık, gökyüzü, post-processing, kalite ayarları ve araç hazır; sırada şehir yüzeyleri) |
 | 4. Oyun döngüsü | Oynanacak bir oyun | 30 dakikalık kesintisiz oynanış | |
 | 5. İçerik | Dünyayı büyütmek | Bölgeler arası kesintisiz geçiş | |
 | 6. Cila ve yayın | Herkese açmak | Üç tarayıcıda bütçeler tutuyor | |

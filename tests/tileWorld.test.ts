@@ -237,6 +237,40 @@ describe('karo çarpışması', () => {
     expect(Math.abs(position.x - 128)).toBeLessThan(1);
   });
 
+  // Düz zeminin 8 m üstünde, güneye uzanan köprü.
+  const bridged: Tile = {
+    v: TILE_FORMAT_VERSION, x: 0, z: 0, h: heightsFrom(() => 2), buildings: [], areas: [], barriers: [],
+    roads: [{ k: 'street', w: 8, b: 1, p: [1280, 100, 1280, 2400], e: [1000, 1000] }],
+  };
+
+  it('köprü tabliyesi zeminden yukarıda kurulur, ayakları zemine iner', () => {
+    const geometry = buildTileGeometry(bridged, '0_0');
+    // Köprü yolu araziye serilmez; tabliye bina ağındadır.
+    expect(geometry.roads).toBeNull();
+    const heights = geometry.buildings!.positions.filter((_, i) => i % 3 === 1);
+    expect(Math.max(...heights)).toBeCloseTo(11, 3);
+    expect(Math.min(...heights)).toBeLessThan(2);
+    expectConsistentWinding(geometry.buildings!);
+    // Kurtarma noktaları tabliyenin üstündedir.
+    expect(geometry.recovery[1]).toBeCloseTo(10, 3);
+  });
+
+  it('araç köprünün üstünde sürer, korkuluk aşağı düşmesini önler', async () => {
+    const { world, Vehicle, NEUTRAL_INPUT, addTile } = await physics();
+    addTile(bridged);
+    const vehicle = new Vehicle(world, { position: { x: 128, y: 11, z: 20 }, rotation: { x: 0, y: 0, z: 0, w: 1 } });
+    for (let i = 0; i < 6 * 60; i++) {
+      // Hafifçe sağa kırarak korkuluğa yaslanır.
+      vehicle.update({ ...NEUTRAL_INPUT, throttle: 1, steer: i > 60 && i < 240 ? 0.3 : 0 }, 1 / 60);
+      world.step();
+    }
+    const { position } = vehicle.pose();
+    expect(position.z).toBeGreaterThan(40);
+    expect(position.y).toBeGreaterThan(10.2);
+    expect(position.y).toBeLessThan(11.2);
+    expect(Math.abs(position.x - 128)).toBeLessThan(4);
+  });
+
   it('araç binaya çarpınca durur, içinden geçmez', async () => {
     const { world, Vehicle, NEUTRAL_INPUT, addTile } = await physics();
     const flat: Tile = { ...tile, h: heightsFrom(() => 3) };

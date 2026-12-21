@@ -32,5 +32,9 @@ Bu depo tek bir oyun içerir: İstanbul'da geçen, tarayıcıda çalışan açı
 - Zemin katmanları (alan, kaldırım, yol) araziye serilir ve derinlik yazmadan, `renderOrder` sırasıyla boyanır.
 - Yükseklik tek kaynaktan okunur: karodaki `h` ızgarası (`heightSampler`). Çizim ve fizik zemini aynı
   ızgaradan kurulur; yeni bir nesne zemine `heightSampler` ile oturtulur, elle yükseklik yazılmaz.
+- Köprü tabliyesi araziye serilmez: yüksekliği yol kaydındaki `e` alanından okunur (`heightAlongLine`),
+  derinlik yazan bina ağına eklenir ve çarpışma ağına girer.
 - Ham veri (`data/osm/`, `data/dem/`) depoya girmez: `npm run map:fetch`, `npm run map:dem`, `npm run map:build`.
+- Kare `src/render/pipeline.ts` üzerinden çizilir; kalite ayarlarının sayıları yalnızca
+  `src/config/quality.ts` içinde durur. Yeni efekt bir kalite ayarına bağlanır ve Düşük ayarda kapalıdır.
 - Yol haritası ve fazların çıkış ölçütleri `README.md` içindedir.

@@ -6,7 +6,7 @@
 export const TILE_SIZE = 256; // metre
 /** Karo koordinatlarının birimi: 1 birim = 0,1 m. */
 export const TILE_UNIT = 0.1;
-export const TILE_FORMAT_VERSION = 2;
+export const TILE_FORMAT_VERSION = 3;
 
 /** Yükseklik ızgarasının hücre boyu (m). */
 export const HEIGHT_CELL = 4;
@@ -40,6 +40,8 @@ export interface TileRoad {
   t?: 1;
   /** Köprü üstündeyse 1. */
   b?: 1;
+  /** Köprü tabliyesinin, orta çizginin her köşesindeki yüksekliği (cm). Yalnızca köprülerde. */
+  e?: number[];
 }
 
 export interface TileBuilding {

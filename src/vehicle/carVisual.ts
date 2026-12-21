@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import type { VehicleTuning } from '../config/vehicle';
+import { buildCarBody, type ShellData } from './carBody';
 import type { WheelState } from './vehicle';
 
 export interface CarVisual {
@@ -8,88 +9,127 @@ export interface CarVisual {
   setWheels(wheels: readonly WheelState[]): void;
 }
 
-/** Üst yüzü daraltılmış kutu: kabin ve burun gibi eğimli hacimler için. */
-function taperedBox(width: number, height: number, length: number, topScaleX: number, topScaleZ: number, topShiftZ = 0) {
-  const geometry = new THREE.BoxGeometry(width, height, length);
-  const position = geometry.getAttribute('position');
-  for (let i = 0; i < position.count; i++) {
-    if (position.getY(i) > 0) {
-      position.setX(i, position.getX(i) * topScaleX);
-      position.setZ(i, position.getZ(i) * topScaleZ + topShiftZ);
-    }
-  }
+function toGeometry(shell: ShellData): THREE.BufferGeometry {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(shell.positions, 3));
+  geometry.setIndex(shell.indices);
   geometry.computeVertexNormals();
   return geometry;
 }
 
+/** Lastik: omuzları yuvarlatılmış kesitin aks çevresinde döndürülmesiyle kurulur. */
+function tireGeometry(radius: number, width: number): THREE.BufferGeometry {
+  const half = width / 2;
+  const inner = radius * 0.64;
+  const profile = [
+    new THREE.Vector2(inner, -half),
+    new THREE.Vector2(radius - 0.05, -half),
+    new THREE.Vector2(radius - 0.012, -half + 0.03),
+    new THREE.Vector2(radius, -half + 0.07),
+    new THREE.Vector2(radius, half - 0.07),
+    new THREE.Vector2(radius - 0.012, half - 0.03),
+    new THREE.Vector2(radius - 0.05, half),
+    new THREE.Vector2(inner, half),
+  ];
+  const geometry = new THREE.LatheGeometry(profile, 40);
+  // Döndürme ekseni Y'dir; aks X ekseninde olmalı.
+  geometry.rotateZ(Math.PI / 2);
+  return geometry;
+}
+
 /**
- * Yer tutucu araç: bu proje için sıfırdan, yalnızca temel şekillerle kurulmuş özgün bir gövde.
- * Hiçbir gerçek araca ya da markaya benzetilmemiştir. Faz 3'te ayrıntılı modelle değişecek.
+ * Oyuncunun aracı: bu proje için sıfırdan, kodla modellenmiş özgün bir kupe. Hiçbir gerçek araca,
+ * markaya ya da başka bir oyunun modeline dayanmaz; üstünde logo ya da yazı yoktur.
  */
 export function createCarVisual(tuning: VehicleTuning): CarVisual {
   const root = new THREE.Group();
   const half = tuning.chassisHalfExtents;
-  const width = half.x * 2;
-  const length = half.z * 2;
+  const shell = buildCarBody(tuning);
 
+  // Cilalı metalik boya: altta hafif metalik renk, üstte parlak vernik katmanı.
   const paint = new THREE.MeshPhysicalMaterial({
-    color: 0xb3121d,
-    metalness: 0.1,
-    roughness: 0.35,
+    color: 0x8f0b16,
+    metalness: 0.3,
+    roughness: 0.38,
     clearcoat: 1,
-    clearcoatRoughness: 0.06,
+    clearcoatRoughness: 0.04,
   });
-  const glass = new THREE.MeshPhysicalMaterial({ color: 0x0b1118, metalness: 0.2, roughness: 0.08, clearcoat: 1 });
-  const trim = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.7 });
+  const glass = new THREE.MeshPhysicalMaterial({ color: 0x0a0f14, metalness: 0.35, roughness: 0.04, clearcoat: 1, clearcoatRoughness: 0.02 });
+  const trim = new THREE.MeshStandardMaterial({ color: 0x111316, roughness: 0.62, metalness: 0.1 });
+  const chrome = new THREE.MeshStandardMaterial({ color: 0xc9ced6, metalness: 1, roughness: 0.18 });
+  const rubber = new THREE.MeshStandardMaterial({ color: 0x0c0d0f, roughness: 0.88 });
+  const rimMetal = new THREE.MeshStandardMaterial({ color: 0x8e949d, metalness: 1, roughness: 0.28 });
+  const disc = new THREE.MeshStandardMaterial({ color: 0x5b5f66, metalness: 0.9, roughness: 0.45 });
+  const headlight = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff1d0, emissiveIntensity: 3.5 });
+  const taillight = new THREE.MeshStandardMaterial({ color: 0x3a0000, emissive: 0xff0806, emissiveIntensity: 2 });
 
-  const add = (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number) => {
+  const add = (geometry: THREE.BufferGeometry, material: THREE.Material, x = 0, y = 0, z = 0, shadow = true) => {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.position.set(x, y, z);
-    mesh.castShadow = true;
+    mesh.castShadow = shadow;
     mesh.receiveShadow = true;
     root.add(mesh);
     return mesh;
   };
 
-  // Alt gövde, omuz hattı ve kabin.
-  add(new THREE.BoxGeometry(width, 0.3, length), paint, 0, -0.15, 0);
-  add(taperedBox(width, 0.22, length, 0.94, 0.93), paint, 0, 0.11, 0);
-  add(taperedBox(width * 0.88, 0.42, 2.3, 0.8, 0.62, -0.1), glass, 0, 0.43, -0.25);
-  add(new THREE.BoxGeometry(width * 0.66, 0.03, 1.25), paint, 0, 0.645, -0.35);
-  // Ön dudak ve arka kanat.
-  add(new THREE.BoxGeometry(width * 0.96, 0.06, 0.25), trim, 0, -0.28, half.z);
-  add(new THREE.BoxGeometry(width * 0.9, 0.04, 0.32), trim, 0, 0.4, -half.z + 0.2);
-  for (const side of [-1, 1]) add(new THREE.BoxGeometry(0.05, 0.2, 0.2), trim, side * width * 0.36, 0.3, -half.z + 0.2);
+  add(toGeometry(shell.body), paint);
+  add(toGeometry(shell.roof), paint);
+  add(toGeometry(shell.glass), glass);
 
-  // Farlar ve stoplar: yön duygusu için.
-  const headlight = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff3d6, emissiveIntensity: 2 });
-  const taillight = new THREE.MeshStandardMaterial({ color: 0x400000, emissive: 0xff1a1a, emissiveIntensity: 1.5 });
+  // Ön: alt hava girişi, ön dudak ve ince far şeritleri.
+  add(new THREE.BoxGeometry(half.x * 1.05, 0.13, 0.06), trim, 0, -0.27, half.z - 0.015);
+  add(new THREE.BoxGeometry(half.x * 1.5, 0.035, 0.3), trim, 0, -0.42, half.z - 0.1);
   for (const side of [-1, 1]) {
-    add(new THREE.BoxGeometry(0.42, 0.09, 0.05), headlight, side * (half.x - 0.32), 0.06, half.z - 0.02).castShadow = false;
-    add(new THREE.BoxGeometry(0.5, 0.07, 0.05), taillight, side * (half.x - 0.34), 0.1, -half.z + 0.02).castShadow = false;
+    const lamp = add(new THREE.BoxGeometry(0.4, 0.045, 0.05), headlight, side * half.x * 0.48, -0.115, half.z - 0.012, false);
+    lamp.rotation.y = side * 0.22;
+  }
+  // Arka: boydan boya stop şeridi, difüzör, egzoz uçları ve küçük kuyruk kanadı.
+  add(new THREE.BoxGeometry(half.x * 1.46, 0.045, 0.05), taillight, 0, 0.15, -half.z + 0.01, false);
+  add(new THREE.BoxGeometry(half.x * 1.5, 0.12, 0.08), trim, 0, -0.26, -half.z + 0.03);
+  add(new THREE.BoxGeometry(half.x * 1.5, 0.025, 0.16), trim, 0, 0.305, -half.z + 0.08);
+  const pipe = new THREE.CylinderGeometry(0.045, 0.045, 0.1, 16);
+  pipe.rotateX(Math.PI / 2);
+  for (const side of [-1, 1]) add(pipe, chrome, side * 0.42, -0.26, -half.z - 0.01);
+  // Yan aynalar ve marşpiyel çizgisi.
+  for (const side of [-1, 1]) {
+    add(new THREE.BoxGeometry(0.13, 0.07, 0.09), trim, side * (half.x * 0.9), 0.275, 0.78);
+    add(new THREE.BoxGeometry(0.03, 0.05, 1.5), trim, side * (half.x * 0.985), -0.41, 0.02);
   }
 
-  // Tekerlekler: lastik, jant ve dönüşü belli eden kollar.
-  const tireGeometry = new THREE.CylinderGeometry(tuning.wheelRadius, tuning.wheelRadius, tuning.wheelWidth, 28);
-  tireGeometry.rotateZ(Math.PI / 2);
-  const rimGeometry = new THREE.CylinderGeometry(tuning.wheelRadius * 0.62, tuning.wheelRadius * 0.62, tuning.wheelWidth + 0.01, 20);
-  rimGeometry.rotateZ(Math.PI / 2);
-  const spokeGeometry = new THREE.BoxGeometry(tuning.wheelWidth + 0.02, tuning.wheelRadius * 1.15, 0.06);
-  const tire = new THREE.MeshStandardMaterial({ color: 0x101113, roughness: 0.9 });
-  const rim = new THREE.MeshStandardMaterial({ color: 0xb9bec6, metalness: 0.9, roughness: 0.3 });
+  // Tekerlekler: lastik, jant çemberi, beş kol, göbek ve fren diski.
+  const radius = tuning.wheelRadius;
+  const tire = tireGeometry(radius, tuning.wheelWidth);
+  const barrel = new THREE.CylinderGeometry(radius * 0.66, radius * 0.66, tuning.wheelWidth * 0.86, 32, 1, true);
+  barrel.rotateZ(Math.PI / 2);
+  const spoke = new THREE.BoxGeometry(0.025, radius * 0.62, 0.07);
+  spoke.translate(0, radius * 0.33, 0);
+  const hub = new THREE.CylinderGeometry(radius * 0.2, radius * 0.24, 0.05, 20);
+  hub.rotateZ(Math.PI / 2);
+  const rotor = new THREE.CylinderGeometry(radius * 0.56, radius * 0.56, 0.02, 28);
+  rotor.rotateZ(Math.PI / 2);
+  rimMetal.side = THREE.DoubleSide;
 
-  const wheels = Array.from({ length: 4 }, () => {
+  const wheels = Array.from({ length: 4 }, (_, index) => {
     const wheel = new THREE.Group();
     // Önce direksiyon (Y), sonra aks çevresinde dönüş (X).
     wheel.rotation.order = 'YXZ';
-    const tireMesh = new THREE.Mesh(tireGeometry, tire);
+    // Tekerlek sırası: ön sol, ön sağ, arka sol, arka sağ. Sol +X tarafındadır; jantın yüzü dışa bakar.
+    const outward = index % 2 === 0 ? 1 : -1;
+    const face = outward * tuning.wheelWidth * 0.36;
+    const tireMesh = new THREE.Mesh(tire, rubber);
     tireMesh.castShadow = true;
-    wheel.add(tireMesh, new THREE.Mesh(rimGeometry, rim));
-    for (const angle of [0, Math.PI / 2]) {
-      const spoke = new THREE.Mesh(spokeGeometry, tire);
-      spoke.rotation.x = angle;
-      wheel.add(spoke);
+    wheel.add(tireMesh, new THREE.Mesh(barrel, rimMetal));
+    for (let k = 0; k < 5; k++) {
+      const arm = new THREE.Mesh(spoke, rimMetal);
+      arm.position.x = face;
+      arm.rotation.x = (k / 5) * Math.PI * 2;
+      wheel.add(arm);
     }
+    const hubMesh = new THREE.Mesh(hub, rimMetal);
+    hubMesh.position.x = face;
+    const rotorMesh = new THREE.Mesh(rotor, disc);
+    rotorMesh.position.x = outward * tuning.wheelWidth * 0.12;
+    wheel.add(hubMesh, rotorMesh);
     root.add(wheel);
     return wheel;
   });

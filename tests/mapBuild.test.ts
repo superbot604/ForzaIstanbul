@@ -147,6 +147,19 @@ describe('OpenStreetMap çıkarımı', () => {
     expect(features.coastlines).toHaveLength(1);
   });
 
+  it('zeminde durmayan yapıları bina olarak almaz', () => {
+    const building = (id: number, tags: Record<string, string>): OsmElement => ({ type: 'way', id, nodes: [3, 6, 5, 4, 3], tags });
+    const extra = [
+      building(201, { building: 'roof' }),
+      building(202, { building: 'yes', layer: '1' }),
+      building(203, { building: 'train_station', location: 'underground' }),
+      building(204, { building: 'yes', layer: '-2', tunnel: 'yes' }),
+      building(205, { building: 'yes', layer: '0' }),
+    ];
+    const ids = extractFeatures([...elements, ...extra], projection).buildings.map((item) => item.id);
+    expect(ids).toEqual([101, 205]);
+  });
+
   it('özellikleri karolara böler', () => {
     const { manifest, tiles } = buildTiles(features, options);
     expect(manifest.tiles).toEqual(['0_0', '1_0']);
@@ -158,7 +171,8 @@ describe('OpenStreetMap çıkarımı', () => {
     expect(road.p.at(-2)! * TILE_UNIT).toBeCloseTo(TILE_SIZE);
     expect(second.roads[0]!.p[0]).toBe(0);
     expect(second.roads[0]!.p.at(-2)! * TILE_UNIT).toBeCloseTo(300 - TILE_SIZE, 1);
-    expect(first.roads.find((r) => r.k === 'street')!.t).toBe(1);
+    // Kısa araç tüneli zemindeki yol gibi işlenir.
+    expect(first.roads.find((r) => r.k === 'street')!.t).toBeUndefined();
 
     // Bina tek karoda, saat yönünün tersine ve doğru yükseklikte.
     expect(first.buildings).toHaveLength(1);
