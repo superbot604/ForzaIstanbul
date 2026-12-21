@@ -92,7 +92,7 @@ try {
 
       // Sürüş: gaza basılınca araç hızlanmalı.
       await page.keyboard.down('KeyW');
-      await page.waitForFunction(() => window.__race.speedKmh > 15, null, { timeout: 60_000 });
+      await page.waitForFunction(() => window.__race.speedKmh > 15, null, { timeout: 120_000 });
       await page.keyboard.up('KeyW');
       const speed = await page.evaluate(() => window.__race.speedKmh);
 

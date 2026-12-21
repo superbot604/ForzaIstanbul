@@ -61,6 +61,12 @@ Bu depo tek bir oyun içerir: İstanbul'da geçen, tarayıcıda çalışan açı
   Etkinliklerin rotası, kapıları ve yükseklikleri harita derlemesinde üretilir (`src/map/build/events.ts`,
   biçim `src/map/eventFormat.ts`); oyun rota bulmaz. Yeni etkinlik `tools/build-map.mjs` içindeki `EVENTS`
   listesine eklenir.
+- Sesler `src/audio/` altındadır ve kodla üretilir (ses dosyası yoktur): `soundModel.ts` fizik durumundan
+  devir, kayma, rüzgâr ve çarpma sayılarını çıkarır (Three.js ve tarayıcı içe aktarmaz, sabit adımda ilerler),
+  `carAudio.ts` bunları Web Audio ile çalar. Ses sayıları yalnızca `SOUND` tablosunda durur.
+- Rakipli yarışın ilk 48 metresi düz olmalıdır (kalkış dizilişi oraya kurulur); derleme bunu denetler.
+- Tam ekran harita `src/ui/cityMap.ts` içindedir: yol özetini (`roads.json`) bir kez ayrı tuvale çizer, her karede
+  yalnızca işaretleri yeniler. Garaj ve harita aynı anda açık olmaz; ikisi de etkinlik sırasında kapanır.
 - Ham veri (`data/osm/`, `data/dem/`) depoya girmez: `npm run map:fetch`, `npm run map:dem`, `npm run map:build`.
 - Kare `src/render/pipeline.ts` üzerinden çizilir; kalite ayarlarının sayıları yalnızca
   `src/config/quality.ts` içinde durur. Yeni efekt bir kalite ayarına bağlanır ve Düşük ayarda kapalıdır.

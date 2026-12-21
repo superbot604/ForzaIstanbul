@@ -59,3 +59,17 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1117; col
 #garage .effect { opacity: 0.75; }
 #garage .price { color: #7ee2a8; } #garage .short { color: #ff8a8a; } #garage .done { opacity: 0.6; }
 #garage .hint { margin-top: 10px; font-size: 12px; opacity: 0.7; text-align: center; }
+
+#city-map { position: fixed; inset: 0; background: rgba(13, 17, 23, 0.93); z-index: 5; }
+#city-map[hidden] { display: none; }
+#city-map canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#city-map .list { position: absolute; right: 0; top: 0; bottom: 0; width: 330px; box-sizing: border-box; padding: 26px 22px;
+  overflow-y: auto; border-left: 1px solid rgba(230, 237, 243, 0.14); background: rgba(13, 17, 23, 0.6); }
+#city-map h2 { margin: 0; font-size: 20px; }
+#city-map p { margin: 4px 0 16px; font-size: 13px; opacity: 0.8; }
+#city-map .row { display: flex; align-items: center; gap: 12px; padding: 7px 0; }
+#city-map .badge { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%;
+  color: #0d1117; font-size: 12px; font-weight: 700; }
+#city-map strong { display: block; font-size: 14px; }
+#city-map small { font-size: 12px; opacity: 0.8; }
+#city-map .hint { margin-top: 18px; }
