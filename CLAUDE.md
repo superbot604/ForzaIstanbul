@@ -55,6 +55,8 @@ Bu depo tek bir oyun içerir: İstanbul'da geçen, tarayıcıda çalışan açı
   adımda ilerler, Node'da test edilir. Dünyadaki işaretler `eventMarkers.ts`, arayüz `src/ui/` içindedir.
   Rakipler `rivals.ts` içinde rota üzerindeki mesafeyle ilerler (fizik gövdeleri kinematiktir, `rivalCars.ts`);
   rakip sayıları yalnızca `RIVAL` tablosunda durur. Rakipli etkinliğin yolu derlemede `path` olarak yazılır.
+  Garajın parça fiyatları, etkileri ve boyaları `garage.ts` içindedir; araç ayarı `applyUpgrades` ile temel
+  ayardan türetilir ve `vehicle.retune` ile uygulanır, `DEFAULT_TUNING` değiştirilmez.
   Kredi, itibar, madalya ve kayıt kuralları `progress.ts` içindedir; ödül sayıları yalnızca orada durur.
   Etkinliklerin rotası, kapıları ve yükseklikleri harita derlemesinde üretilir (`src/map/build/events.ts`,
   biçim `src/map/eventFormat.ts`); oyun rota bulmaz. Yeni etkinlik `tools/build-map.mjs` içindeki `EVENTS`

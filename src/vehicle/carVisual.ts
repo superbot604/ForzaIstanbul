@@ -140,10 +140,14 @@ export function createCarVisual(tuning: VehicleTuning, paintColor = 0x8f0b16): C
     return wheel;
   });
 
+  let modelBody: THREE.Object3D | null = null;
   return {
     root,
     useModel(model) {
       root.remove(shellGroup);
+      // Boya değişince yeni gövde eskisinin yerini alır.
+      if (modelBody) root.remove(modelBody);
+      modelBody = model.body;
       root.add(model.body);
       if (!model.wheel) return;
       wheels.forEach((wheel, index) => {

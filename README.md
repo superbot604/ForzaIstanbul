@@ -82,6 +82,7 @@ eklendiğinde yapılacaktır.
 | En yakın yola dön (suya düşen araç kendiliğinden döner) | R | Üst düğme (Y / üçgen) |
 | Etkinliği başlat / yeniden dene | Enter ya da E | Sol düğme (X / kare) |
 | Etkinlikten çık | Esc ya da Backspace | Sağ düğme (B / daire) |
+| Garaj (açıkken 1–3 parça alır, 4 boya seçer, 5 boyar) | G | |
 | Kamera: takip / yakın çekim / kuşbakışı | C | |
 | Kalite: Düşük / Orta / Yüksek | K | |
 | Saati iki saat ileri al | T | |
@@ -127,6 +128,9 @@ Sütunun altındaki halkaya girip **Enter** (oyun kolunda X) ile etkinlik başla
 - **Hız noktası:** mor kapıdan (küçük haritada mor nokta) serbest dolaşımda, iki yönden de geçilebilir;
   geçiş hızı altın, gümüş ve bronz hedeflerle karşılaştırılır. Pilot bölgede üç nokta var: Çırağan
   Düzlüğü, Barbaros İnişi, Viyadük.
+- **Garaj:** **G** tuşu serbest dolaşımda garajı açar. Krediyle motor, lastik ve fren üç seviyeye kadar
+  yükseltilir (1–3 tuşları); 4 tuşu boya seçeneğini değiştirir, 5 seçili boyayı alır ve uygular. Parçalar aracın ayarını anında
+  değiştirir; fiyatlar ve etkiler `src/game/garage.ts` içindedir.
 - **Kredi ve itibar:** madalyalar kredi ve itibar kazandırır; daha iyi madalya alınca yalnızca aradaki
   fark ödenir. İtibar seviyeyi yükseltir. İlerleme tarayıcıda saklanır (`istanbul-yaris.kayit`); ödül
   kuralları `src/game/progress.ts` içindedir.
@@ -142,7 +146,7 @@ Sütunun altındaki halkaya girip **Enter** (oyun kolunda X) ile etkinlik başla
 | 1. Sürüş prototipi | Sürüş hissini bulmak | Test pistinde araç 60 karede sürülüyor, his onaylı | Sürüyor (his onayı bekliyor) |
 | 2. Harita hattı | Gerçek İstanbul'da sürmek | Pilot bölge 50 ms'yi aşan takılma olmadan sürülüyor | Tamamlandı (gerçek tarayıcıda en uzun kare 25 ms; tünel geometrisi tüneli olan bölgeye ertelendi) |
 | 3. Görsel dilim | Hedef kaliteyi göstermek | Pilot bölge Yüksek ayarda bütçeler içinde | Tamamlandı (gerçek tarayıcıda WebGPU, Yüksek ayar: ortalama 13,9 ms, yaklaşık 72 kare/sn, bütçeyi aşan kare %0,2; çatı ve ağaç dokuları, sokak lambaları ve simge yapılar Faz 5'e kaldı) |
-| 4. Oyun döngüsü | Oynanacak bir oyun | 30 dakikalık kesintisiz oynanış | Sürüyor (etkinlik altyapısı, zamana karşı denemeler, küçük harita, hız noktaları, kredi ve itibar, yerel kayıt, rakipler, sprint ve tur yarışı hazır; sırada garaj) |
+| 4. Oyun döngüsü | Oynanacak bir oyun | 30 dakikalık kesintisiz oynanış | Sürüyor (etkinlik altyapısı, zamana karşı denemeler, küçük harita, hız noktaları, kredi ve itibar, yerel kayıt, rakipler, sprint ve tur yarışı, garaj hazır; sırada ses) |
 | 5. İçerik | Dünyayı büyütmek | Bölgeler arası kesintisiz geçiş | |
 | 6. Cila ve yayın | Herkese açmak | Üç tarayıcıda bütçeler tutuyor | |
 

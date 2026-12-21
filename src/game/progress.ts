@@ -3,6 +3,7 @@
  * Three.js ve tarayıcı içe aktarmaz; kayıt metni dışarıdan verilir ve dışarıya yazdırılır.
  */
 import type { MapEvent } from '../map/eventFormat';
+import { noUpgrades, PAINTS, UPGRADE_KINDS, upgradeCost, type UpgradeKind, type UpgradeLevels } from './garage';
 import { medalFor, medalForPlace, type Medal } from './timeTrial';
 
 export const SAVE_VERSION = 1;
@@ -14,6 +15,11 @@ export interface SaveData {
   /** Etkinlik başına en iyi sonuç: denemede süre (s), hız noktasında hız (km/sa). */
   bests: Record<string, number>;
   medals: Record<string, Medal>;
+  /** Satın alınan parça seviyeleri. */
+  upgrades: UpgradeLevels;
+  /** Seçili boya ve satın alınmış boyalar (`PAINTS` dizinleri). */
+  paint: number;
+  paints: number[];
 }
 
 /** Madalya başına ödül: [kredi, itibar]. Daha iyi madalya alınınca yalnızca aradaki fark ödenir. */
@@ -60,7 +66,7 @@ export function speedMedal(targets: readonly [number, number, number], kmh: numb
 }
 
 export function emptySave(): SaveData {
-  return { v: SAVE_VERSION, credits: 0, reputation: 0, bests: {}, medals: {} };
+  return { v: SAVE_VERSION, credits: 0, reputation: 0, bests: {}, medals: {}, upgrades: noUpgrades(), paint: 0, paints: [0] };
 }
 
 /** Kayıt metnini okur. Bozuk ya da eksik alanlar atılır; hiçbir zaman hata vermez. */
@@ -88,6 +94,20 @@ export function parseSave(text: string | null): SaveData {
       if (value === 'gold' || value === 'silver' || value === 'bronze') save.medals[id] = value;
     }
   }
+  if (data.upgrades && typeof data.upgrades === 'object') {
+    const levels = data.upgrades as Record<string, unknown>;
+    for (const kind of UPGRADE_KINDS) {
+      let level = 0;
+      while (level < count(levels[kind]) && upgradeCost(kind, level) !== null) level++;
+      save.upgrades[kind] = level;
+    }
+  }
+  if (Array.isArray(data.paints)) {
+    for (const index of data.paints) {
+      if (Number.isInteger(index) && index > 0 && index < PAINTS.length && !save.paints.includes(index)) save.paints.push(index);
+    }
+  }
+  if (typeof data.paint === 'number' && save.paints.includes(data.paint)) save.paint = data.paint;
   return save;
 }
 
@@ -131,6 +151,42 @@ export class Progress {
 
   medal(eventId: string): Medal | null {
     return this.data.medals[eventId] ?? null;
+  }
+
+  get upgrades(): Readonly<UpgradeLevels> {
+    return this.data.upgrades;
+  }
+
+  get paint(): number {
+    return this.data.paint;
+  }
+
+  ownsPaint(index: number): boolean {
+    return this.data.paints.includes(index);
+  }
+
+  /** Parçanın sıradaki seviyesini satın alır. Kredi yetmiyorsa ya da seviye doluysa `false`. */
+  buyUpgrade(kind: UpgradeKind): boolean {
+    const cost = upgradeCost(kind, this.data.upgrades[kind]);
+    if (cost === null || cost > this.data.credits) return false;
+    this.data.credits -= cost;
+    this.data.upgrades[kind]++;
+    this.persist(this.serialize());
+    return true;
+  }
+
+  /** Boyayı seçer; satın alınmamışsa önce satın alır. Kredi yetmiyorsa `false`. */
+  selectPaint(index: number): boolean {
+    const paint = PAINTS[index];
+    if (!paint) return false;
+    if (!this.ownsPaint(index)) {
+      if (paint.cost > this.data.credits) return false;
+      this.data.credits -= paint.cost;
+      this.data.paints.push(index);
+    }
+    this.data.paint = index;
+    this.persist(this.serialize());
+    return true;
   }
 
   /** Kayıt metni: dışa aktarma ve saklama için. */
