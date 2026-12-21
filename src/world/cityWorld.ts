@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { TILE_SIZE, type MapManifest } from '../map/tileFormat.ts';
 import { RAPIER } from '../physics/world';
 import { createEnvironment } from './environment';
+import { nearestRecoveryPoint } from './roadRecovery.ts';
 import type { MeshData, TileGeometry } from './tileGeometry.ts';
 import { staleTiles, wantedTiles, type TileRef } from './tileSelection.ts';
 import type { TileRequest, TileResponse } from './tileWorker.ts';
@@ -16,7 +17,11 @@ const MAX_PENDING = 3;
 /** Bölge sınırındaki görünmez duvarın yüksekliği (m). */
 const BOUNDARY_HEIGHT = 400;
 
+/** Kurtarılan araç yolun bu kadar üstünden bırakılır (m). */
+const RECOVERY_DROP = 1;
+
 interface LoadedTile extends TileRef {
+  recovery: Float32Array;
   objects: THREE.Mesh[];
   colliders: RAPIER.Collider[];
 }
@@ -142,7 +147,7 @@ export async function createCityWorld(physics: RAPIER.World): Promise<GameWorld>
         physics.createCollider(RAPIER.ColliderDesc.trimesh(geometry.collider.vertices, geometry.collider.indices).setFriction(0.3)),
       );
     }
-    loaded.set(ref.key, { ...ref, objects, colliders });
+    loaded.set(ref.key, { ...ref, recovery: geometry.recovery, objects, colliders });
   }
 
   function detach(tile: LoadedTile): void {
@@ -193,6 +198,16 @@ export async function createCityWorld(physics: RAPIER.World): Promise<GameWorld>
       environment.followSun(focus);
     },
     status: () => `${manifest.name} · ${loaded.size} karo`,
+    recoveryPose(x, z, heading) {
+      const sets: Float32Array[] = [];
+      for (const tile of loaded.values()) sets.push(tile.recovery);
+      const point = nearestRecoveryPoint(sets, x, z, heading);
+      if (!point) return null;
+      return {
+        position: { x: point.x, y: point.y + RECOVERY_DROP, z: point.z },
+        rotation: { x: 0, y: Math.sin(point.yaw / 2), z: 0, w: Math.cos(point.yaw / 2) },
+      };
+    },
     tileCount: () => loaded.size,
   };
 }

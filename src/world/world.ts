@@ -15,6 +15,11 @@ export interface GameWorld {
    * @param velocity aracın hızı (m/s)
    */
   beforeRender(alpha: number, focus: THREE.Vector3, velocity: { x: number; z: number }): void;
+  /**
+   * Aracın geri konacağı duruş: verilen konuma en yakın yol, aracın baktığı yöne (`heading`, rad)
+   * dönük. Yakında yol yoksa `null`.
+   */
+  recoveryPose(x: number, z: number, heading: number): Pose | null;
   /** Göstergeye eklenecek satır; yoksa boş. */
   status(): string;
   /** Yüklü karo sayısı; karo kullanmayan dünyada 0. */

@@ -24,6 +24,7 @@ export function createTestTrackWorld(physics: RAPIER.World): GameWorld {
       });
       track.followSun(focus);
     },
+    recoveryPose: () => null,
     status: () => '',
     tileCount: () => 0,
   };

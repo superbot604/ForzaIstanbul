@@ -53,7 +53,7 @@ tüneller yüzeyde koyu renkli yoldur; gerçek köprü ve tünel geometrisi Faz 
 | Fren, durunca geri vites | S ya da aşağı ok | Sol tetik |
 | Direksiyon | A / D ya da sol / sağ ok | Sol çubuk ya da yön tuşları |
 | El freni | Boşluk | Alt düğme (A / çarpı) |
-| Aracı düzelt | R | Üst düğme (Y / üçgen) |
+| En yakın yola dön (suya düşen araç kendiliğinden döner) | R | Üst düğme (Y / üçgen) |
 | Kamera: takip / kuşbakışı | C | |
 
 ## Sürüş hissini ayarlama

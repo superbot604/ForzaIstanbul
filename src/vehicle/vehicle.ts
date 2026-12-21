@@ -238,6 +238,12 @@ export class Vehicle {
     this.handbrakeGrip = 0;
   }
 
+  /** Aracın baktığı yön (rad, +Z'den +X'e doğru). */
+  heading(): number {
+    const forward = this.localAxis(0, 0, 1);
+    return Math.atan2(forward.x, forward.z);
+  }
+
   /** Aracı bulunduğu yerde, baktığı yönü koruyarak tekerleklerinin üstüne koyar. */
   recover(): void {
     const position = this.body.translation();

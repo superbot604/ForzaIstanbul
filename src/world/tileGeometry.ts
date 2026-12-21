@@ -4,6 +4,7 @@ import {
   HEIGHT_CELL, HEIGHT_CELLS, TILE_SIZE, TILE_UNIT, decodeHeights, heightSampler,
   type AreaKind, type Coords, type RoadKind, type Tile,
 } from '../map/tileFormat.ts';
+import { addRecoveryPoints } from './roadRecovery.ts';
 
 /** Çizime hazır, birleştirilmiş üçgen verisi. Konumlar dünya koordinatındadır (m). */
 export interface MeshData {
@@ -41,6 +42,8 @@ export interface TileGeometry {
   roads: MeshData | null;
   buildings: MeshData | null;
   collider: ColliderData | null;
+  /** Aracın geri konabileceği yol noktaları (`roadRecovery.ts` biçiminde). */
+  recovery: Float32Array;
 }
 
 type Color = readonly [number, number, number];
@@ -379,6 +382,12 @@ export function buildTileGeometry(tile: Tile, key: string): TileGeometry {
   }
 
   const roadLines = tile.roads.map((road) => ({ road, line: toWorld(road.p, originX, originZ) }));
+  // Araç kurtarılırken konacağı noktalar: araç yolları, tüneller hariç.
+  const recovery: number[] = [];
+  for (const { road, line } of roadLines) {
+    if (road.k !== 'pedestrian' && road.k !== 'path' && !road.t) addRecoveryPoints(recovery, densify(line, DRAPE_STEP), height);
+  }
+
   const pavements = new MeshBuilder();
   for (const { road, line } of roadLines) {
     const drivable = road.k !== 'pedestrian' && road.k !== 'path' && road.k !== 'motorway' && road.k !== 'service';
@@ -446,12 +455,13 @@ export function buildTileGeometry(tile: Tile, key: string): TileGeometry {
     collider: colliderIndices.length
       ? { vertices: new Float32Array(colliderVertices), indices: new Uint32Array(colliderIndices) }
       : null,
+    recovery: new Float32Array(recovery),
   };
 }
 
 /** Bir karo geometrisindeki, iş parçacıkları arasında kopyalanmadan taşınabilen tamponlar. */
 export function transferables(geometry: TileGeometry): ArrayBuffer[] {
-  const buffers: ArrayBuffer[] = [geometry.terrainCollider.heights.buffer as ArrayBuffer];
+  const buffers: ArrayBuffer[] = [geometry.terrainCollider.heights.buffer as ArrayBuffer, geometry.recovery.buffer as ArrayBuffer];
   for (const mesh of [geometry.terrain, geometry.sea, geometry.areas, geometry.pavements, geometry.roads, geometry.buildings]) {
     if (mesh) buffers.push(mesh.positions.buffer as ArrayBuffer, mesh.normals.buffer as ArrayBuffer, mesh.colors.buffer as ArrayBuffer, mesh.indices.buffer as ArrayBuffer);
   }

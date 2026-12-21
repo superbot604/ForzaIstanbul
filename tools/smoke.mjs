@@ -71,6 +71,15 @@ try {
       await page.keyboard.up('KeyW');
       const speed = await page.evaluate(() => window.__race.speedKmh);
 
+      // Kurtarma: şehirde R aracı en yakın yola, durmuş halde koyar.
+      if (testCase.tiles) {
+        await page.keyboard.down('KeyR');
+        await page.waitForFunction(() => window.__race.speedKmh < 5, null, { timeout: 10_000 });
+        await page.keyboard.up('KeyR');
+        const height = await page.evaluate(() => window.__race.height);
+        if (!(height > 1)) throw new Error(`kurtarılan araç yolda değil (yükseklik ${height.toFixed(1)} m)`);
+      }
+
       // Görüntünün gerçekten çizildiğini doğrula: sahne tek renk (boş) olmamalı.
       // Ekrandaki tuval yerine ara belleğe çizilip okunur, çünkü ekran kartı olmayan
       // makinelerde WebGPU tuvali geri okunamıyor.

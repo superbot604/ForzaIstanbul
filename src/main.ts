@@ -16,6 +16,9 @@ import { Vehicle } from './vehicle/vehicle';
 import { createCityWorld } from './world/cityWorld';
 import { createTestTrackWorld } from './world/testTrackWorld';
 
+/** Araç bu yüksekliğin (m) altına inerse suya ya da boşluğa düşmüş sayılır; deniz tabanı -2 m'dedir. */
+const SUNK_HEIGHT = -1;
+
 /** Otomatik testlerin okuduğu durum. Oyun mantığı buna bağlı değildir. */
 interface DebugState {
   ready: boolean;
@@ -26,6 +29,8 @@ interface DebugState {
   steps: number;
   /** Aracın hızı (km/sa). */
   speedKmh: number;
+  /** Aracın yüksekliği (m). */
+  height: number;
   /** Yüklü harita karosu sayısı. */
   tiles: number;
   /** Son birkaç saniyedeki en uzun kare süresi (ms). */
@@ -51,6 +56,7 @@ const state: DebugState = {
   frames: 0,
   steps: 0,
   speedKmh: 0,
+  height: 0,
   tiles: 0,
   worstFrameMs: 0,
   error: null,
@@ -148,22 +154,33 @@ async function start(): Promise<void> {
     chase.snap();
   }
 
+  /**
+   * Aracı en yakın yola, baktığı yöne dönük koyar. Yakında yol yoksa (test pisti) elle istenen
+   * kurtarma aracı olduğu yerde düzeltir, düşen araç başlangıca döner.
+   */
+  function returnToRoad(fallen: boolean): void {
+    const position = vehicle.body.translation();
+    const pose = world.recoveryPose(position.x, position.z, vehicle.heading());
+    if (pose) vehicle.place(pose);
+    else if (fallen) vehicle.place(world.spawn);
+    else vehicle.recover();
+    teleported();
+  }
+
   function update(dt: number): void {
     const drive = input.read();
     // Tuş basılı tutulurken her adımda yeniden düzeltme yapılmasın.
     if (drive.reset && !resetHeld) {
-      vehicle.recover();
-      teleported();
+      returnToRoad(false);
     }
     resetHeld = drive.reset;
 
     vehicle.update(drive, dt);
     physics.step();
 
-    // Araç pistten düşerse başlangıca döner.
-    if (vehicle.body.translation().y < -30) {
-      vehicle.place(world.spawn);
-      teleported();
+    // Araç suya ya da dünyanın dışına düşerse yola geri konur.
+    if (vehicle.body.translation().y < SUNK_HEIGHT) {
+      returnToRoad(true);
     } else {
       carPose.capture();
     }
@@ -180,6 +197,7 @@ async function start(): Promise<void> {
     renderer.render(world.scene, camera);
     state.frames++;
     state.speedKmh = vehicle.speedKmh();
+    state.height = vehicle.body.translation().y;
 
     // Göstergeleri saniyede birkaç kez güncelle; her karede DOM'a yazmak gereksiz iş.
     hudTimer += frameDt;
