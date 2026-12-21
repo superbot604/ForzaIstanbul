@@ -83,6 +83,8 @@ eklendiğinde yapılacaktır.
 | Etkinliği başlat / yeniden dene | Enter ya da E | Sol düğme (X / kare) |
 | Etkinlikten çık | Esc ya da Backspace | Sağ düğme (B / daire) |
 | Garaj (açıkken 1–3 parça alır, 4 boya seçer, 5 boyar) | G | |
+| Şehir haritası (açıkken 1–9 etkinliğe götürür) | H | |
+| Sesi kapat ve aç | M | |
 | Kamera: takip / yakın çekim / kuşbakışı | C | |
 | Kalite: Düşük / Orta / Yüksek | K | |
 | Saati iki saat ileri al | T | |
@@ -139,6 +141,8 @@ Sütunun altındaki halkaya girip **Enter** (oyun kolunda X) ile etkinlik başla
 - `?event=sahil` oyunu o etkinliğin başlangıcında açar (deneme için).
 - **Ses:** motor (devir ve vites), lastik kayması, rüzgâr ve çarpma sesleri kodla üretilir; ses dosyası
   yoktur. Ses ilk tuşa basınca açılır, **M** tuşu kapatır ve açar.
+- **Şehir haritası:** **H** tuşu tam ekran haritayı açar: bütün yollar, etkinlikler, kazanılan madalyalar ve
+  en iyi sonuçlar. Harita açıkken **1–9** o etkinliğin başlangıcına götürür.
 
 ## Yol haritası
 
@@ -148,7 +152,7 @@ Sütunun altındaki halkaya girip **Enter** (oyun kolunda X) ile etkinlik başla
 | 1. Sürüş prototipi | Sürüş hissini bulmak | Test pistinde araç 60 karede sürülüyor, his onaylı | Sürüyor (his onayı bekliyor) |
 | 2. Harita hattı | Gerçek İstanbul'da sürmek | Pilot bölge 50 ms'yi aşan takılma olmadan sürülüyor | Tamamlandı (gerçek tarayıcıda en uzun kare 25 ms; tünel geometrisi tüneli olan bölgeye ertelendi) |
 | 3. Görsel dilim | Hedef kaliteyi göstermek | Pilot bölge Yüksek ayarda bütçeler içinde | Tamamlandı (gerçek tarayıcıda WebGPU, Yüksek ayar: ortalama 13,9 ms, yaklaşık 72 kare/sn, bütçeyi aşan kare %0,2; çatı ve ağaç dokuları, sokak lambaları ve simge yapılar Faz 5'e kaldı) |
-| 4. Oyun döngüsü | Oynanacak bir oyun | 30 dakikalık kesintisiz oynanış | Sürüyor (etkinlik altyapısı, zamana karşı denemeler, küçük harita, hız noktaları, kredi ve itibar, yerel kayıt, rakipler, sprint ve tur yarışı, garaj, ses hazır; sırada tam ekran harita) |
+| 4. Oyun döngüsü | Oynanacak bir oyun | 30 dakikalık kesintisiz oynanış | Sürüyor (etkinlik altyapısı, zamana karşı denemeler, küçük harita, hız noktaları, kredi ve itibar, yerel kayıt, rakipler, sprint ve tur yarışı, garaj, ses, tam ekran harita hazır; 30 dakikalık oynanış denetimi bekleniyor) |
 | 5. İçerik | Dünyayı büyütmek | Bölgeler arası kesintisiz geçiş | |
 | 6. Cila ve yayın | Herkese açmak | Üç tarayıcıda bütçeler tutuyor | |
 

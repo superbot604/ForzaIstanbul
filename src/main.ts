@@ -26,6 +26,7 @@ import { createEventMarkers, type EventMarkers } from './game/eventMarkers';
 import { createRivalCars } from './game/rivalCars';
 import type { EventFile, RoadOverview } from './map/eventFormat';
 import { createMinimap, type Minimap } from './ui/minimap';
+import { createCityMap, type CityMap } from './ui/cityMap';
 import { createRaceHud } from './ui/raceHud';
 import { createGaragePanel } from './ui/garage';
 import { applyUpgrades, PAINTS, UPGRADE_KINDS } from './game/garage';
@@ -216,6 +217,10 @@ async function start(): Promise<void> {
       minimap = createMinimap(minimapCanvas, eventData.overview, director.events);
     }
   }
+  // Tam ekran harita: H tuşu açar; açıkken 1–9 o etkinliğin başlangıcına götürür. Yarış sırasında açılmaz.
+  const cityMap: CityMap | null = eventData
+    ? createCityMap(document.getElementById('city-map'), eventData.overview, director.events)
+    : null;
   const raceHud = createRaceHud();
 
   // Garaj: G tuşu açar; 1–3 parça alır, 4 boya seçeneğini değiştirir, 5 boyayı alır ve uygular.
@@ -227,6 +232,16 @@ async function start(): Promise<void> {
     if (event.repeat) return;
     if (event.code === 'KeyG') {
       garage.toggle(director.run ? false : undefined);
+      cityMap?.toggle(false);
+    } else if (event.code === 'KeyH' && cityMap) {
+      cityMap.toggle(director.run ? false : undefined);
+      garage.toggle(false);
+    } else if (cityMap?.open && /^Digit[1-9]$/.test(event.code)) {
+      const target = director.run ? null : cityMap.eventAt(Number(event.code.slice(5)));
+      if (target) {
+        warp = { x: target.start.x, z: target.start.z, yaw: target.start.yaw };
+        cityMap.toggle(false);
+      }
     } else if (garage.open && /^Digit[1-5]$/.test(event.code)) {
       const choice = Number(event.code.slice(5)) - 1;
       const kind = UPGRADE_KINDS[choice];
@@ -383,7 +398,8 @@ async function start(): Promise<void> {
 
   // `?at=x,z`: araç verilen dünya koordinatına (m) en yakın yolda başlar. Deneme ve hata ayıklama içindir.
   const at = new URLSearchParams(location.search).get('at')?.split(',').map(Number) ?? [];
-  let warp = at.length === 2 && at.every(Number.isFinite) ? { x: at[0]!, z: at[1]! } : null;
+  let warp: { x: number; z: number; yaw?: number } | null =
+    at.length === 2 && at.every(Number.isFinite) ? { x: at[0]!, z: at[1]! } : null;
   // `?event=kimlik`: oyun o etkinliğin başlangıcında, geri sayımla açılır. Deneme içindir.
   let autoEvent = director.events.find((event) => event.id === new URLSearchParams(location.search).get('event')) ?? null;
   if (autoEvent) warp = { x: autoEvent.start.x, z: autoEvent.start.z };
@@ -407,7 +423,7 @@ async function start(): Promise<void> {
   function update(dt: number): void {
     if (warp) {
       // Hedefin çevresindeki karolar yüklenene kadar araç hedefin üstünde bekletilir.
-      const pose = world.recoveryPose(warp.x, warp.z, 0);
+      const pose = world.recoveryPose(warp.x, warp.z, warp.yaw ?? 0);
       if (pose && Math.hypot(pose.position.x - warp.x, pose.position.z - warp.z) < 80) {
         vehicle.place(pose);
         warp = null;
@@ -492,6 +508,10 @@ async function start(): Promise<void> {
     if (garage.open) {
       if (director.run) garage.toggle(false);
       else garage.refresh(progress);
+    }
+    if (cityMap?.open) {
+      if (director.run) cityMap.toggle(false);
+      else cityMap.draw(car.root.position.x, car.root.position.z, vehicle.heading(), progress);
     }
     // Küçük harita saniyede 30 kez çizilir; daha sık çizmek fark edilmez.
     minimapTimer += frameDt;
