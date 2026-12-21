@@ -28,6 +28,8 @@ export interface GameWorld {
   recoveryPose(x: number, z: number, heading: number): Pose | null;
   /** Günün saati ve o saatin ışık durumu. */
   day: { clock: DayClock; state(): DayState };
+  /** Harita dosyalarının adresi; etkinlikler ve yol özeti buradan okunur. Haritasız dünyada yoktur. */
+  mapUrl?: URL;
   /** Göstergeye eklenecek satır; yoksa boş. */
   status(): string;
   /** Yüklü karo sayısı; karo kullanmayan dünyada 0. */

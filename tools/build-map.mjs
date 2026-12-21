@@ -28,6 +28,15 @@ const REGION = {
   north: 41.057,
   spawnRoad: 'Çırağan Caddesi',
 };
+/**
+ * Pilot bölgenin etkinlikleri. Duraklar dünya koordinatındadır (m; +X doğu, +Z güney) ve en yakın
+ * yol düğümüne oturtulur; aradaki rota yol ağında bulunur.
+ */
+const EVENTS = [
+  { id: 'sahil', name: 'Sahil Yolu', kind: 'trial', stops: [[-1000, 745], [-525, 600], [815, -21], [1090, -130]] },
+  { id: 'barbaros', name: 'Barbaros Tırmanışı', kind: 'trial', stops: [[-520, 620], [-680, -1000]] },
+  { id: 'palanga', name: 'Palanga Yokuşu', kind: 'trial', stops: [[775, -55], [-388, -875]] },
+];
 // OpenStreetMap API'si tek istekte en çok 50.000 düğüm verir; bölge küçük parçalara bölünür.
 const GRID = 4;
 
@@ -121,7 +130,8 @@ function build() {
   }
 
   const features = extractFeatures(elements, projection);
-  const { manifest, tiles } = buildTiles(features, {
+  const { manifest, tiles, events, overview } = buildTiles(features, {
+    events: EVENTS,
     name: REGION.name,
     origin,
     region: { minX, minZ, maxX, maxZ },
@@ -139,6 +149,11 @@ function build() {
     writeFileSync(join(outDir, `${key}.json`), text);
   }
   writeFileSync(join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 1) + '\n');
+  writeFileSync(join(outDir, 'events.json'), JSON.stringify(events));
+  writeFileSync(join(outDir, 'roads.json'), JSON.stringify(overview));
+  for (const event of events.events) {
+    console.log(`etkinlik: ${event.name}, ${event.length} m, ${event.gates.length} kapı, hedefler ${event.targets.join(' / ')} s`);
+  }
 
   const count = (pick) => [...tiles.values()].reduce((sum, tile) => sum + pick(tile).length, 0);
   console.log(

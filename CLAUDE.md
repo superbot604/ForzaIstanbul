@@ -51,6 +51,11 @@ Bu depo tek bir oyun içerir: İstanbul'da geçen, tarayıcıda çalışan açı
 - Günün saati `src/world/dayCycle.ts` içinde hesaplanır (Three.js içe aktarmaz) ve sabit adımda ilerler;
   ışık, pus ve gökyüzü `environment.ts` içinde bu duruma göre ayarlanır. Geceye bağlı her şey `night`
   değerini okur (pencere ışıkları için `nightLevel`). `?time=` saati sabitler; görüntü denetiminde kullanılır.
+- Etkinlik kuralları `src/game/` altındadır ve Three.js içe aktarmaz (`timeTrial.ts`, `eventDirector.ts`): sabit
+  adımda ilerler, Node'da test edilir. Dünyadaki işaretler `eventMarkers.ts`, arayüz `src/ui/` içindedir.
+  Etkinliklerin rotası, kapıları ve yükseklikleri harita derlemesinde üretilir (`src/map/build/events.ts`,
+  biçim `src/map/eventFormat.ts`); oyun rota bulmaz. Yeni etkinlik `tools/build-map.mjs` içindeki `EVENTS`
+  listesine eklenir.
 - Ham veri (`data/osm/`, `data/dem/`) depoya girmez: `npm run map:fetch`, `npm run map:dem`, `npm run map:build`.
 - Kare `src/render/pipeline.ts` üzerinden çizilir; kalite ayarlarının sayıları yalnızca
   `src/config/quality.ts` içinde durur. Yeni efekt bir kalite ayarına bağlanır ve Düşük ayarda kapalıdır.
