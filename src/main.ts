@@ -13,6 +13,7 @@ import {
 } from './render/renderer';
 import { createFramePipeline } from './render/pipeline';
 import { QUALITY, initialQuality, nextQuality, type Quality } from './config/quality';
+import { loadCarModel } from './vehicle/carModel';
 import { createCarVisual } from './vehicle/carVisual';
 import { Vehicle } from './vehicle/vehicle';
 import { createCityWorld } from './world/cityWorld';
@@ -99,6 +100,10 @@ async function start(): Promise<void> {
 
   const car = createCarVisual(vehicle.tuning);
   world.scene.add(car.root);
+  // Gerçekçi model arkadan yüklenir; gelene kadar (ya da gelmezse) kodla modellenmiş araç görünür.
+  void loadCarModel(new URL('assets/models/', document.baseURI), vehicle.tuning).then((model) => {
+    if (model) car.useModel(model);
+  });
   const carPose = new PoseBuffer(vehicle.body);
 
   const camera = new THREE.PerspectiveCamera(55, 1, 0.3, 2000);

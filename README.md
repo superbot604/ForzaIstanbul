@@ -107,7 +107,7 @@ gibi sınırları denetler; ayar bu sınırların dışına çıkarsa test kalı
 | 0. Temel | Çalışan boş iskelet | Boş sahne iki çizim yolunda açılıyor ve yayında | Tamamlandı |
 | 1. Sürüş prototipi | Sürüş hissini bulmak | Test pistinde araç 60 karede sürülüyor, his onaylı | Sürüyor (his onayı bekliyor) |
 | 2. Harita hattı | Gerçek İstanbul'da sürmek | Pilot bölge 50 ms'yi aşan takılma olmadan sürülüyor | Tamamlandı (gerçek tarayıcıda en uzun kare 25 ms; tünel geometrisi tüneli olan bölgeye ertelendi) |
-| 3. Görsel dilim | Hedef kaliteyi göstermek | Pilot bölge Yüksek ayarda bütçeler içinde | Sürüyor (ışık, gökyüzü, post-processing, kalite ayarları, araç, şehir yüzeyleri ve Boğaz suyu hazır; sırada gün döngüsü ve ölçüm paneli) |
+| 3. Görsel dilim | Hedef kaliteyi göstermek | Pilot bölge Yüksek ayarda bütçeler içinde | Sürüyor (ışık, gökyüzü, post-processing, kalite ayarları, araç, şehir yüzeyleri, Boğaz suyu, fotoğraf dokuları ve gerçekçi araç modeli hazır; sırada gün döngüsü ve ölçüm paneli) |
 | 4. Oyun döngüsü | Oynanacak bir oyun | 30 dakikalık kesintisiz oynanış | |
 | 5. İçerik | Dünyayı büyütmek | Bölgeler arası kesintisiz geçiş | |
 | 6. Cila ve yayın | Herkese açmak | Üç tarayıcıda bütçeler tutuyor | |

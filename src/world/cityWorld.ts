@@ -3,7 +3,7 @@ import { TILE_SIZE, type MapManifest } from '../map/tileFormat.ts';
 import type { Quality } from '../config/quality';
 import { QUALITY } from '../config/quality';
 import { RAPIER } from '../physics/world';
-import { createCityMaterials, type CityMaterials } from './cityMaterials';
+import { createCityMaterials, loadSurfaceTextures, type CityMaterials } from './cityMaterials';
 import { createEnvironment } from './environment';
 import { nearestRecoveryPoint } from './roadRecovery.ts';
 import type { MeshData, TileGeometry } from './tileGeometry.ts';
@@ -80,12 +80,13 @@ export async function createCityWorld(physics: RAPIER.World): Promise<GameWorld>
 
   // İki malzeme takımı: ayrıntılı (pencere deseni, zemin dokusu) ve yalın. Kalite ayarı seçer.
   // Kalite ayarına göre malzeme takımı; aynı seçenekler aynı takımı paylaşır.
+  const textures = await loadSurfaceTextures(new URL('assets/textures/', document.baseURI), 8);
   const materialSets = new Map<string, CityMaterials>();
   const materialsFor = (quality: Quality): CityMaterials => {
     const { surfaceDetail, water } = QUALITY[quality];
     const key = `${surfaceDetail}-${water}`;
     let set = materialSets.get(key);
-    if (!set) materialSets.set(key, (set = createCityMaterials({ surfaceDetail, water })));
+    if (!set) materialSets.set(key, (set = createCityMaterials({ surfaceDetail, water, textures })));
     return set;
   };
   let materials: CityMaterials = materialsFor('high');
