@@ -27,6 +27,10 @@ import { createRivalCars } from './game/rivalCars';
 import type { EventFile, RoadOverview } from './map/eventFormat';
 import { createMinimap, type Minimap } from './ui/minimap';
 import { createRaceHud } from './ui/raceHud';
+import { createGaragePanel } from './ui/garage';
+import { applyUpgrades, PAINTS, UPGRADE_KINDS } from './game/garage';
+import { DEFAULT_TUNING } from './config/vehicle';
+import { tintCarModel, type CarModel } from './vehicle/carModel';
 
 /** Farların ışık şiddeti (kandela). */
 const HEADLIGHT_INTENSITY = 420;
@@ -178,9 +182,17 @@ async function start(): Promise<void> {
   // Gerçekçi model arkadan yüklenir; gelene kadar (ya da gelmezse) kodla modellenmiş araç görünür.
   // Rakip araçlar: yalnızca rakipli yarışta görünür.
   const rivalCars = createRivalCars(world.scene, physics, vehicle.tuning);
+  let carModel: CarModel | null = null;
+  /** Seçili boyayı oyuncunun aracına uygular; özgün renk modelin kendisidir. */
+  const paintCar = (index: number) => {
+    if (!carModel) return;
+    const hue = PAINTS[index]?.hue ?? 0;
+    car.useModel(hue === 0 ? carModel : tintCarModel(carModel, hue));
+  };
   void loadCarModel(new URL('assets/models/', document.baseURI), vehicle.tuning).then((model) => {
     if (!model) return;
-    car.useModel(model);
+    carModel = model;
+    paintCar(director.progress.paint);
     rivalCars.useModel(model);
   });
   const carPose = new PoseBuffer(vehicle.body);
@@ -200,6 +212,29 @@ async function start(): Promise<void> {
     }
   }
   const raceHud = createRaceHud();
+
+  // Garaj: G tuşu açar; 1–3 parça alır, 4 boya seçeneğini değiştirir, 5 boyayı alır ve uygular.
+  // Yarış sırasında açılmaz.
+  const { progress } = director;
+  vehicle.retune(applyUpgrades(DEFAULT_TUNING, progress.upgrades));
+  const garage = createGaragePanel(document.getElementById('garage'));
+  window.addEventListener('keydown', (event) => {
+    if (event.repeat) return;
+    if (event.code === 'KeyG') {
+      garage.toggle(director.run ? false : undefined);
+    } else if (garage.open && /^Digit[1-5]$/.test(event.code)) {
+      const choice = Number(event.code.slice(5)) - 1;
+      const kind = UPGRADE_KINDS[choice];
+      if (kind) {
+        if (progress.buyUpgrade(kind)) vehicle.retune(applyUpgrades(DEFAULT_TUNING, progress.upgrades));
+      } else if (choice === 3) {
+        garage.nextPaint();
+      } else if (progress.selectPaint(garage.paintChoice)) {
+        paintCar(progress.paint);
+      }
+    }
+    garage.refresh(progress);
+  });
 
   const camera = new THREE.PerspectiveCamera(55, 1, 0.3, 2000);
   const chase = new ChaseCamera(camera);
@@ -422,6 +457,10 @@ async function start(): Promise<void> {
     headlights.intensity = day.night > 0.4 ? HEADLIGHT_INTENSITY : 0;
     markers?.update(director, performance.now() / 1000);
     raceHud.update(director);
+    if (garage.open) {
+      if (director.run) garage.toggle(false);
+      else garage.refresh(progress);
+    }
     // Küçük harita saniyede 30 kez çizilir; daha sık çizmek fark edilmez.
     minimapTimer += frameDt;
     if (minimap && minimapTimer >= 1 / 30) {

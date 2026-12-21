@@ -45,8 +45,9 @@ export class Vehicle {
     spawn: Pose,
     tuning: VehicleTuning = DEFAULT_TUNING,
   ) {
-    this.tuning = tuning;
-    const t = tuning;
+    // Ayarlar kopyalanır: garajdaki parçalar bu aracın ayarını değiştirir, ortak varsayılanı değil.
+    this.tuning = { ...tuning };
+    const t = this.tuning;
     const half = t.chassisHalfExtents;
 
     // Kütle ve eylemsizlik elle verilir: ağırlık merkezini alçaltmak devrilmeyi azaltır.
@@ -112,6 +113,12 @@ export class Vehicle {
         grounded: false,
       });
     });
+  }
+
+  /** Yeni ayarları uygular (garajdan parça alınınca). Gövde ölçüleri ve süspansiyon değişmez. */
+  retune(tuning: VehicleTuning): void {
+    Object.assign(this.tuning, tuning);
+    for (const i of FRONT) this.controller.setWheelFrictionSlip(i, this.tuning.frictionSlipFront);
   }
 
   /** Sabit adımda, `world.step()` çağrısından önce çağrılır. */

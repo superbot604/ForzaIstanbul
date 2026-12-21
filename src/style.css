@@ -44,3 +44,18 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1117; col
   text-align: center; white-space: pre; font-variant-numeric: tabular-nums; pointer-events: none; }
 #toast .time { font-size: 34px; }
 #wallet[hidden], #toast[hidden] { display: none; }
+#garage { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); min-width: 460px; padding: 18px 22px;
+  border-radius: 14px; border: 1px solid rgba(230, 237, 243, 0.25); background: rgba(13, 17, 23, 0.92);
+  font-variant-numeric: tabular-nums; }
+#garage[hidden] { display: none; }
+#garage strong { font-size: 18px; }
+#garage .balance { float: right; font-size: 15px; font-weight: 600; }
+#garage .row { display: grid; grid-template-columns: 26px 64px 70px 1fr auto; gap: 10px; align-items: center;
+  padding: 8px 0; border-top: 1px solid rgba(230, 237, 243, 0.12); }
+#garage .row:first-of-type { margin-top: 12px; }
+#garage kbd { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 5px;
+  background: rgba(230, 237, 243, 0.16); font: inherit; font-weight: 700; }
+#garage .name { font-weight: 600; }
+#garage .effect { opacity: 0.75; }
+#garage .price { color: #7ee2a8; } #garage .short { color: #ff8a8a; } #garage .done { opacity: 0.6; }
+#garage .hint { margin-top: 10px; font-size: 12px; opacity: 0.7; text-align: center; }
