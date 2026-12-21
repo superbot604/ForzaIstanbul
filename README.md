@@ -41,9 +41,17 @@ yükseklik ızgarası taşır; arazi, yollar, kaldırımlar ve alanlar bu ızgar
 en alçak köşelerinin altından başlar. Derleme sırasında arazi yolların altında enine düzlenir, böylece
 yol yamaçta yana yatmaz. Fizik zemini aynı ızgaradan kurulur.
 
-Bilinen sınırlar: kaynak bir yüzey modelidir (bina ve ağaç tepelerini de ölçer), bu yüzden sık yapılı
-yerlerde zemin gerçeğinden birkaç metre yüksek çıkabilir. Köprüler şimdilik iki ucu arasında dolgu,
-tüneller yüzeyde koyu renkli yoldur; gerçek köprü ve tünel geometrisi Faz 2'nin sonraki adımıdır.
+Köprüler ve viyadükler araziden bağımsızdır: tabliye, zemine bağlandığı uçlar arasında sabit eğimle
+uzanır, korkulukları ve ayakları vardır, altından geçen yollar açık kalır. Tabliyenin yüksekliği
+karodaki yol kaydında (`e`) durur. Bölge sınırında kesilen viyadük, son bilinen yüksekliğinde düz devam eder.
+
+Bilinen sınırlar: yükseklik kaynağı bir yüzey modelidir (bina, ağaç ve köprü üstlerini de ölçer). Sık
+yapılı yerlerde zemin gerçeğinden birkaç metre yüksek çıkabilir; viyadüğün altındaki arazi yer yer
+tabliyeye kadar yükselir. Yaya alt geçitleri çizilmez. Pilot bölgede araç tüneli yok sayılacak kadar
+kısadır (12 m ve 18 m) ve zemindeki yol gibi işlenir; gerçek tünel geometrisi, tüneli olan bir bölge
+eklendiğinde yapılacaktır.
+
+`?at=x,z` aracı verilen dünya koordinatına (metre) en yakın yolda başlatır; deneme içindir.
 
 ## Kontroller
 
@@ -86,7 +94,7 @@ gibi sınırları denetler; ayar bu sınırların dışına çıkarsa test kalı
 |---|---|---|---|
 | 0. Temel | Çalışan boş iskelet | Boş sahne iki çizim yolunda açılıyor ve yayında | Tamamlandı |
 | 1. Sürüş prototipi | Sürüş hissini bulmak | Test pistinde araç 60 karede sürülüyor, his onaylı | Sürüyor (his onayı bekliyor) |
-| 2. Harita hattı | Gerçek İstanbul'da sürmek | Pilot bölge 50 ms'yi aşan takılma olmadan sürülüyor | Sürüyor (sokaklar ve yükseklik hazır; sırada köprü, tünel ve takılma ölçümü) |
+| 2. Harita hattı | Gerçek İstanbul'da sürmek | Pilot bölge 50 ms'yi aşan takılma olmadan sürülüyor | Tamamlandı (gerçek tarayıcıda en uzun kare 25 ms; tünel geometrisi tüneli olan bölgeye ertelendi) |
 | 3. Görsel dilim | Hedef kaliteyi göstermek | Pilot bölge Yüksek ayarda bütçeler içinde | |
 | 4. Oyun döngüsü | Oynanacak bir oyun | 30 dakikalık kesintisiz oynanış | |
 | 5. İçerik | Dünyayı büyütmek | Bölgeler arası kesintisiz geçiş | |

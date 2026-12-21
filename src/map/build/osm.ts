@@ -103,6 +103,19 @@ export function stableUnit(id: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 0xffffffff;
 }
 
+/**
+ * Zeminde durmayan yapılar: çatı örtüleri, yolun üstünden geçen yapılar (üst geçit, durak örtüsü) ve
+ * yeraltındaki yapılar (metro istasyonu, alt geçit). Zeminden yükselen dolu bir blok olarak çizilirlerse
+ * üstlerindeki ya da altlarındaki yolu kapatırlar; bu yüzden alınmazlar.
+ */
+function isOffGround(tags: Record<string, string>): boolean {
+  const layer = Number.parseFloat(tags.layer ?? '0');
+  return (
+    tags.building === 'roof' || tags.bridge !== undefined || tags.tunnel !== undefined ||
+    tags.location === 'underground' || (Number.isFinite(layer) && layer !== 0)
+  );
+}
+
 export function buildingHeight(tags: Record<string, string>, id: number): number {
   const height = Number.parseFloat(tags.height ?? '');
   if (Number.isFinite(height) && height > 1) return Math.min(height, 250);
@@ -205,7 +218,7 @@ export function extractFeatures(elements: readonly OsmElement[], projection: Pro
     }
 
     if (tags.building && tags.building !== 'no') {
-      const outline = ring(way.nodes);
+      const outline = isOffGround(tags) ? null : ring(way.nodes);
       if (outline) features.buildings.push({ id: way.id, height: buildingHeight(tags, way.id), ring: outline });
       continue;
     }
@@ -260,6 +273,7 @@ export function extractFeatures(elements: readonly OsmElement[], projection: Pro
     for (const ids of joinRings(outers)) {
       const outline = ring(ids);
       if (!outline) continue;
+      if (isBuilding && isOffGround(tags)) continue;
       if (isBuilding) features.buildings.push({ id: relation.id, height: buildingHeight(tags, relation.id), ring: outline });
       else if (area) features.areas.push({ kind: area, ring: outline });
     }

@@ -167,7 +167,22 @@ async function start(): Promise<void> {
     teleported();
   }
 
+  // `?at=x,z`: araç verilen dünya koordinatına (m) en yakın yolda başlar. Deneme ve hata ayıklama içindir.
+  const at = new URLSearchParams(location.search).get('at')?.split(',').map(Number) ?? [];
+  let warp = at.length === 2 && at.every(Number.isFinite) ? { x: at[0]!, z: at[1]! } : null;
+
   function update(dt: number): void {
+    if (warp) {
+      // Hedefin çevresindeki karolar yüklenene kadar araç hedefin üstünde bekletilir.
+      const pose = world.recoveryPose(warp.x, warp.z, 0);
+      if (pose && Math.hypot(pose.position.x - warp.x, pose.position.z - warp.z) < 80) {
+        vehicle.place(pose);
+        warp = null;
+      } else {
+        vehicle.place({ position: { x: warp.x, y: 500, z: warp.z }, rotation: { x: 0, y: 0, z: 0, w: 1 } });
+      }
+      teleported();
+    }
     const drive = input.read();
     // Tuş basılı tutulurken her adımda yeniden düzeltme yapılmasın.
     if (drive.reset && !resetHeld) {
