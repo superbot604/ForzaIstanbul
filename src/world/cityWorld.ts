@@ -3,7 +3,8 @@ import { TILE_SIZE, type MapManifest } from '../map/tileFormat.ts';
 import type { Quality } from '../config/quality';
 import { QUALITY } from '../config/quality';
 import { RAPIER } from '../physics/world';
-import { createCityMaterials, loadSurfaceTextures, type CityMaterials } from './cityMaterials';
+import { FIXED_STEP } from '../core/loop';
+import { createCityMaterials, loadSurfaceTextures, nightLevel, type CityMaterials } from './cityMaterials';
 import { createEnvironment } from './environment';
 import { nearestRecoveryPoint } from './roadRecovery.ts';
 import type { MeshData, TileGeometry } from './tileGeometry.ts';
@@ -198,13 +199,17 @@ export async function createCityWorld(physics: RAPIER.World): Promise<GameWorld>
       position: { x: spawn.x, y: spawn.y + 1, z: spawn.z },
       rotation: { x: 0, y: Math.sin(spawn.yaw / 2), z: 0, w: Math.cos(spawn.yaw / 2) },
     },
-    afterStep() {},
+    afterStep() {
+      environment.clock.advance(FIXED_STEP);
+    },
     beforeRender(_alpha, focus, velocity) {
       stream(focus.x, focus.z, velocity);
       environment.followSun(focus);
+      nightLevel.value = environment.state().night;
     },
     status: () => `${manifest.name} · ${loaded.size} karo`,
     attach: environment.attach,
+    day: { clock: environment.clock, state: environment.state },
     setQuality(quality: Quality) {
       materials = materialsFor(quality);
       for (const tile of loaded.values()) {

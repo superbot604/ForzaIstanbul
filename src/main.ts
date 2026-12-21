@@ -15,9 +15,14 @@ import { createFramePipeline } from './render/pipeline';
 import { QUALITY, initialQuality, nextQuality, type Quality } from './config/quality';
 import { loadCarModel } from './vehicle/carModel';
 import { createCarVisual } from './vehicle/carVisual';
+import { FrameStats, formatStats } from './render/frameStats';
+import { formatHour } from './world/dayCycle';
 import { Vehicle } from './vehicle/vehicle';
 import { createCityWorld } from './world/cityWorld';
 import { createTestTrackWorld } from './world/testTrackWorld';
+
+/** Farların ışık şiddeti (kandela). */
+const HEADLIGHT_INTENSITY = 420;
 
 /** Araç bu yüksekliğin (m) altına inerse suya ya da boşluğa düşmüş sayılır; deniz tabanı -2 m'dedir. */
 const SUNK_HEIGHT = -1;
@@ -40,6 +45,11 @@ interface DebugState {
   tiles: number;
   /** Son birkaç saniyedeki en uzun kare süresi (ms). */
   worstFrameMs: number;
+  /** Oyundaki saat (0–24). */
+  hour: number;
+  /** Son karedeki çizim çağrısı ve üçgen sayısı. */
+  drawCalls: number;
+  triangles: number;
   error: string | null;
   /**
    * Sahneyi küçük bir ara belleğe çizer ve içindeki farklı renk sayısını döndürür.
@@ -65,6 +75,9 @@ const state: DebugState = {
   height: 0,
   tiles: 0,
   worstFrameMs: 0,
+  hour: 0,
+  drawCalls: 0,
+  triangles: 0,
   error: null,
   probe: null,
 };
@@ -187,6 +200,28 @@ async function start(): Promise<void> {
     }
   };
 
+  // Farlar: gece yolu aydınlatan tek bir ışık konisi. Gündüz kapalıdır.
+  const headlights = new THREE.SpotLight(0xfff2d6, 0, 80, 0.62, 1, 1.5);
+  headlights.position.set(0, 0.1, vehicle.tuning.chassisHalfExtents.z);
+  headlights.target.position.set(0, -2.2, vehicle.tuning.chassisHalfExtents.z + 14);
+  car.root.add(headlights, headlights.target);
+
+  // T tuşu saati iki saat ileri alır: günün farklı saatlerini hemen görmek için.
+  window.addEventListener('keydown', (event) => {
+    if (event.code === 'KeyT' && !event.repeat) world.day.clock.skip(2);
+  });
+
+  // P tuşu ölçüm panelini açar: kare süresi ve çizim yükü, kalite bütçesini denetlemek için.
+  const statsBox = document.getElementById('stats');
+  let statsOpen = new URLSearchParams(location.search).has('stats');
+  if (statsBox) statsBox.hidden = !statsOpen;
+  window.addEventListener('keydown', (event) => {
+    if (event.code !== 'KeyP' || event.repeat || !statsBox) return;
+    statsOpen = !statsOpen;
+    statsBox.hidden = !statsOpen;
+  });
+  const frameStats = new FrameStats();
+
   let hudTimer = 0;
   let hudFrames = 0;
   let resetHeld = false;
@@ -254,7 +289,13 @@ async function start(): Promise<void> {
 
     chase.update(car.root.position, car.root.quaternion, vehicle.forwardSpeed(), frameDt);
     world.beforeRender(alpha, car.root.position, vehicle.body.linvel());
+    const day = world.day.state();
+    headlights.intensity = day.night > 0.4 ? HEADLIGHT_INTENSITY : 0;
     pipeline.render();
+    state.hour = day.hour;
+    state.drawCalls = renderer.info.render.drawCalls;
+    state.triangles = renderer.info.render.triangles;
+    frameStats.add(frameDt * 1000);
     state.frames++;
     state.speedKmh = vehicle.speedKmh();
     state.height = vehicle.body.translation().y;
@@ -279,7 +320,16 @@ async function start(): Promise<void> {
           context.backend === 'webgpu' ? 'WebGPU' : state.fellBack ? 'WebGL 2 (WebGPU kullanılamadı)' : 'WebGL 2';
         const extra = world.status();
         hud.textContent =
-          `${label} · ${QUALITY[quality].label}\n${fps.toFixed(0)} kare/sn · en uzun kare ${state.worstFrameMs.toFixed(0)} ms` + (extra ? `\n${extra}` : '');
+          `${label} · ${QUALITY[quality].label} · ${formatHour(day.hour)}\n${fps.toFixed(0)} kare/sn · en uzun kare ${state.worstFrameMs.toFixed(0)} ms` + (extra ? `\n${extra}` : '');
+      }
+      if (statsOpen && statsBox) {
+        statsBox.textContent = formatStats(frameStats.summary(), {
+          drawCalls: state.drawCalls,
+          triangles: state.triangles,
+          geometries: renderer.info.memory.geometries,
+          textures: renderer.info.memory.textures,
+          tiles: state.tiles,
+        });
       }
       hudTimer = 0;
       hudFrames = 0;

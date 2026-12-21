@@ -4,6 +4,9 @@
  * Fizik ve oyun kuralları her zaman aynı `step` süresiyle ilerler; çizim ise iki adım
  * arasındaki `alpha` oranıyla yumuşatılır. Böylece kare hızı düşse de davranış değişmez.
  */
+/** Oyun mantığının sabit adımı (s). */
+export const FIXED_STEP = 1 / 60;
+
 export interface LoopHandlers {
   /** Sabit adım. `dt` saniye cinsinden ve her çağrıda aynıdır. */
   update(dt: number): void;
@@ -24,7 +27,7 @@ export class FixedStepLoop {
   private accumulator = 0;
 
   constructor(private readonly handlers: LoopHandlers, options: LoopOptions = {}) {
-    this.step = options.step ?? 1 / 60;
+    this.step = options.step ?? FIXED_STEP;
     this.maxSteps = options.maxSteps ?? 5;
     if (!(this.step > 0)) throw new RangeError('step pozitif olmalı');
   }

@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import {
   cameraPosition, cos, float, floor, fract, hash, mix, mx_noise_float, normalWorldGeometry, normalize, oneMinus, positionWorld, smoothstep,
-  step, texture, time, transformNormalToView, uv, vec2, vec3, vertexColor,
+  step, texture, time, transformNormalToView, uniform, uv, vec2, vec3, vertexColor,
 } from 'three/tsl';
 
 /** Bir yüzeyin fotoğraftan alınmış PBR dokuları. */
@@ -59,6 +59,12 @@ export interface CityMaterials {
   /** Köprü tabliyesinin üstündeki çizgiler. */
   deckMarks: THREE.Material;
 }
+
+/** 0 gündüz, 1 gece: pencere ışıklarını açar. Şehir dünyası her karede yazar. */
+export const nightLevel = uniform(0);
+/** Gece ışığı yanan pencerelerin oranı ve ışığın rengi. */
+const LIT_WINDOWS = 0.3;
+const WINDOW_LIGHT = vec3(1, 0.62, 0.27);
 
 /** Pencere deseninin silikleşmeye başladığı ve bittiği uzaklık (m): uzakta kırpışmayı önler. */
 const WINDOW_FADE_START = 320;
@@ -162,6 +168,10 @@ function buildingMaterial(detailed: boolean, textures: SurfaceTextures | null): 
   material.colorNode = mix(mix(far, wall, near), glass, window.mul(near));
   material.roughnessNode = mix(plaster ? plaster.roughness : float(0.85), float(0.12), window.mul(near));
   material.metalnessNode = mix(float(0), float(0.45), window.mul(near));
+  // Gece pencerelerin bir kısmında ışık yanar; her pencerenin parlaklığı biraz farklıdır.
+  const lamp = hash(cell.x.mul(31).add(cell.y.mul(17)).add(vertexColor().g.mul(517)));
+  const lit = step(1 - LIT_WINDOWS, lamp).mul(lamp.mul(1.2).sub(0.1));
+  material.emissiveNode = WINDOW_LIGHT.mul(lit).mul(window).mul(nightLevel).mul(1.1);
   return material;
 }
 

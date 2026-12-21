@@ -1,5 +1,6 @@
 import type * as THREE from 'three/webgpu';
 import type { Quality } from '../config/quality';
+import type { DayClock, DayState } from './dayCycle';
 import type { Pose } from '../vehicle/vehicle';
 
 /** Oyunun içinde sürülen dünya: test pisti ya da şehir. */
@@ -25,6 +26,8 @@ export interface GameWorld {
    * dönük. Yakında yol yoksa `null`.
    */
   recoveryPose(x: number, z: number, heading: number): Pose | null;
+  /** Günün saati ve o saatin ışık durumu. */
+  day: { clock: DayClock; state(): DayState };
   /** Göstergeye eklenecek satır; yoksa boş. */
   status(): string;
   /** Yüklü karo sayısı; karo kullanmayan dünyada 0. */

@@ -36,6 +36,13 @@ ile de verilebilir. Varsayılan WebGPU'da Yüksek, WebGL 2 yedeğinde Ortadır.
 | Orta | 1,5 | Var | Yok | Var | Var |
 | Yüksek | 2 | Var | Var | Var | Var |
 
+## Gün döngüsü ve ölçüm
+
+Oyun 15:30'da başlar; tam gün 24 dakikada döner. Güneşin yeri İstanbul'un enlemine göre hesaplanır,
+gökyüzü, pus, gölgeler ve ortam ışığı saate uyar. Gece pencerelerde ışık yanar, aracın farları açılır.
+`?time=18:30` saati sabitler. P tuşu (ya da `?stats`) ölçüm panelini açar: ortalama ve %99 kare süresi,
+60 kare/sn bütçesini aşan karelerin oranı, çizim çağrısı ve üçgen sayısı.
+
 ## Harita
 
 Oyun, Beşiktaş–Ortaköy sahil hattının (yaklaşık 2 km × 2 km) gerçek sokaklarında açılır.
@@ -75,6 +82,8 @@ eklendiğinde yapılacaktır.
 | En yakın yola dön (suya düşen araç kendiliğinden döner) | R | Üst düğme (Y / üçgen) |
 | Kamera: takip / yakın çekim / kuşbakışı | C | |
 | Kalite: Düşük / Orta / Yüksek | K | |
+| Saati iki saat ileri al | T | |
+| Ölçüm paneli (kare süresi, çizim çağrısı, üçgen) | P | |
 
 ## Sürüş hissini ayarlama
 
@@ -107,7 +116,7 @@ gibi sınırları denetler; ayar bu sınırların dışına çıkarsa test kalı
 | 0. Temel | Çalışan boş iskelet | Boş sahne iki çizim yolunda açılıyor ve yayında | Tamamlandı |
 | 1. Sürüş prototipi | Sürüş hissini bulmak | Test pistinde araç 60 karede sürülüyor, his onaylı | Sürüyor (his onayı bekliyor) |
 | 2. Harita hattı | Gerçek İstanbul'da sürmek | Pilot bölge 50 ms'yi aşan takılma olmadan sürülüyor | Tamamlandı (gerçek tarayıcıda en uzun kare 25 ms; tünel geometrisi tüneli olan bölgeye ertelendi) |
-| 3. Görsel dilim | Hedef kaliteyi göstermek | Pilot bölge Yüksek ayarda bütçeler içinde | Sürüyor (ışık, gökyüzü, post-processing, kalite ayarları, araç, şehir yüzeyleri, Boğaz suyu, fotoğraf dokuları ve gerçekçi araç modeli hazır; sırada gün döngüsü ve ölçüm paneli) |
+| 3. Görsel dilim | Hedef kaliteyi göstermek | Pilot bölge Yüksek ayarda bütçeler içinde | Sürüyor (ışık, gökyüzü, post-processing, kalite ayarları, araç, şehir yüzeyleri, Boğaz suyu, fotoğraf dokuları, gerçekçi araç modeli, gün döngüsü ve ölçüm paneli hazır; gerçek tarayıcıda Yüksek ayarda 60 kare/sn ölçümü ve görsel onay bekleniyor) |
 | 4. Oyun döngüsü | Oynanacak bir oyun | 30 dakikalık kesintisiz oynanış | |
 | 5. İçerik | Dünyayı büyütmek | Bölgeler arası kesintisiz geçiş | |
 | 6. Cila ve yayın | Herkese açmak | Üç tarayıcıda bütçeler tutuyor | |
