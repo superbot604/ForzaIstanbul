@@ -3,6 +3,7 @@ import {
   type Coords, type MapManifest, type Tile,
 } from '../tileFormat.ts';
 import { bridgeDecks, lowerUnderDecks, type BridgeDeck } from './bridges.ts';
+import { fitRoadsToBuildings } from './clearance.ts';
 import { seaPolygons } from './coastline.ts';
 import {
   centroid, clipPolygon, clipPolyline, polylineLength, signedArea, simplify,
@@ -85,8 +86,11 @@ function pickSpawn(roads: readonly RoadFeature[], region: Rect, preferred?: stri
 }
 
 /** Özellikleri 256 m'lik karolara böler. Aynı girdi her zaman aynı çıktıyı verir. */
-export function buildTiles(features: MapFeatures, options: BuildOptions): BuiltMap {
+export function buildTiles(source: MapFeatures, options: BuildOptions): BuiltMap {
   const { region } = options;
+  // Yollar duvarlara sığdırılır, yolun üstünde duran binalar ayıklanır; sonraki her adım bunu kullanır.
+  const fitted = fitRoadsToBuildings(source.roads, source.buildings);
+  const features: MapFeatures = { ...source, roads: fitted.roads, buildings: fitted.buildings };
   const minX = tileIndex(region.minX);
   const minZ = tileIndex(region.minZ);
   const maxX = tileIndex(region.maxX - 1e-6);

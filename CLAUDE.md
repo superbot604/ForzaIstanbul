@@ -29,6 +29,8 @@ Bu depo tek bir oyun içerir: İstanbul'da geçen, tarayıcıda çalışan açı
   derlenir; karo biçimi `src/map/tileFormat.ts` içindedir. `public/map/` elle düzenlenmez, yeniden üretilir.
 - `src/map/` ve karo geometrisi Node'dan da çalıştığı için kendi aralarındaki içe aktarmalarda `.ts`
   uzantısını yazar.
+- Yol genişliği OpenStreetMap'te yoktur, türden tahmin edilir. Derleme sırasında `src/map/build/clearance.ts`
+  yolu iki yanındaki duvarlara sığdırır ve araç yolunun üstünde duran binaları ayıklar: yol her zaman açıktır.
 - Zemin katmanları (alan, kaldırım, yol) araziye serilir ve derinlik yazmadan, `renderOrder` sırasıyla boyanır.
 - Yükseklik tek kaynaktan okunur: karodaki `h` ızgarası (`heightSampler`). Çizim ve fizik zemini aynı
   ızgaradan kurulur; yeni bir nesne zemine `heightSampler` ile oturtulur, elle yükseklik yazılmaz.
