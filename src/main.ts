@@ -31,6 +31,8 @@ import { createGaragePanel } from './ui/garage';
 import { applyUpgrades, PAINTS, UPGRADE_KINDS } from './game/garage';
 import { DEFAULT_TUNING } from './config/vehicle';
 import { tintCarModel, type CarModel } from './vehicle/carModel';
+import { createCarAudio } from './audio/carAudio';
+import { SoundModel, type SoundState } from './audio/soundModel';
 
 /** Farların ışık şiddeti (kandela). */
 const HEADLIGHT_INTENSITY = 420;
@@ -68,6 +70,8 @@ interface DebugState {
   /** Rakipli yarışta oyuncunun sırası ve rakip sayısı; yoksa 0. */
   position: number;
   rivals: number;
+  /** Ses modelinin seçtiği vites. */
+  gear: number;
   /** Oyuncunun kredisi ve itibarı. */
   credits: number;
   reputation: number;
@@ -103,6 +107,7 @@ const state: DebugState = {
   events: 0,
   position: 0,
   rivals: 0,
+  gear: 1,
   credits: 0,
   reputation: 0,
   error: null,
@@ -236,6 +241,17 @@ async function start(): Promise<void> {
     garage.refresh(progress);
   });
 
+  // Ses: tarayıcı ancak ilk tuştan sonra izin verir. M tuşu sesi kapatır ve açar.
+  const audio = createCarAudio();
+  const soundModel = new SoundModel();
+  let sound: SoundState | null = null;
+  let pendingImpact = 0;
+  window.addEventListener('keydown', (event) => {
+    audio.unlock();
+    if (event.code === 'KeyM' && !event.repeat) audio.toggleMute();
+  });
+  window.addEventListener('pointerdown', () => audio.unlock());
+
   const camera = new THREE.PerspectiveCamera(55, 1, 0.3, 2000);
   const chase = new ChaseCamera(camera);
   const input = new InputSource();
@@ -349,6 +365,7 @@ async function start(): Promise<void> {
   function teleported(): void {
     carPose.snap();
     chase.snap();
+    soundModel.reset();
   }
 
   /**
@@ -400,6 +417,7 @@ async function start(): Promise<void> {
       teleported();
     }
     let drive = input.read();
+    const rawThrottle = drive.throttle;
     // Tuş basılı tutulurken her adımda yeniden düzeltme yapılmasın.
     if (drive.reset && !resetHeld) {
       returnToRoad(false);
@@ -437,6 +455,20 @@ async function start(): Promise<void> {
       carPose.capture();
     }
     world.afterStep();
+
+    const velocity = vehicle.body.linvel();
+    const yaw = vehicle.heading();
+    sound = soundModel.update(dt, {
+      forwardSpeed: vehicle.forwardSpeed(),
+      lateralSpeed: velocity.x * Math.cos(yaw) - velocity.z * Math.sin(yaw),
+      velocity,
+      throttle: rawThrottle,
+      handbrake: drive.handbrake && !director.holding,
+      grounded: vehicle.grounded(),
+      topSpeed: vehicle.tuning.topSpeed,
+    });
+    pendingImpact = Math.max(pendingImpact, sound.impact);
+    state.gear = sound.gear;
     state.steps++;
     const run = director.run;
     state.credits = director.progress.credits;
@@ -467,6 +499,8 @@ async function start(): Promise<void> {
       minimapTimer = 0;
       minimap.draw(car.root.position.x, car.root.position.z, vehicle.heading(), director);
     }
+    if (sound) audio.update(sound, pendingImpact);
+    pendingImpact = 0;
     pipeline.render();
     state.hour = day.hour;
     state.drawCalls = renderer.info.render.drawCalls;

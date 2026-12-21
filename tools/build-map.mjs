@@ -38,7 +38,7 @@ const EVENTS = [
   { id: 'barbaros', name: 'Barbaros Tırmanışı', kind: 'trial', pace: 0.9, stops: [[-520, 620], [-650, -820]] },
   { id: 'palanga', name: 'Palanga Yokuşu', kind: 'trial', pace: 0.8, stops: [[775, -55], [-300, -800]] },
   // Rakipli yarışlar.
-  { id: 'dereboyu', name: 'Dereboyu Sprinti', kind: 'sprint', stops: [[690, -660], [800, -90]] },
+  { id: 'dereboyu', name: 'Dereboyu Sprinti', kind: 'sprint', stops: [[680, -633], [800, -90]] },
   { id: 'inis', name: 'Bulvar İnişi', kind: 'sprint', stops: [[-498, -622], [-563, -228], [-620, 242], [-560, 520]] },
   { id: 'besiktas', name: 'Beşiktaş Turu', kind: 'circuit', laps: 3, stops: [[-620, 242], [-563, -228], [-924, -200], [-1084, -156], [-956, 497], [-825, 683], [-620, 242]] },
   // Hız noktaları: duraklar yaklaşma yolunu verir, kapı son durakta durur. Hedefler km/sa.

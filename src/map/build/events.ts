@@ -75,6 +75,10 @@ function pose(route: readonly RouteStep[], lengths: readonly number[], distance:
   };
 }
 
+/** Rakipli yarışta kalkış dizilişinin kapladığı uzunluk (m) ve bu uzunlukta izin verilen en büyük dönüş (rad). */
+const GRID_LENGTH = 48;
+const GRID_MAX_TURN = (12 * Math.PI) / 180;
+
 /** Planları etkinliğe çevirir. Rotası bulunamayan plan hata verir: sessizce eksik harita çıkmasın. */
 export function buildEvents(plans: readonly EventPlan[], roads: readonly RoadFeature[], height: RoadHeight): MapEvent[] {
   if (plans.length === 0) return [];
@@ -104,6 +108,17 @@ export function buildEvents(plans: readonly EventPlan[], roads: readonly RoadFea
     // Rota aynı yoldan gidip geri dönüyorsa durak yanlış yere düşmüştür.
     for (let i = 2; i < route.length; i++) {
       if (route[i]!.point === route[i - 2]!.point) throw new Error(`"${plan.name}" rotası aynı yoldan geri dönüyor (x ${Math.round(route[i - 1]!.point[0])}, z ${Math.round(route[i - 1]!.point[1])}).`);
+    }
+    // Kalkış dizilişi rotanın ilk metrelerine kurulur: orası virajsa araçlar üst üste biner.
+    if (raced) {
+      const startYaw = along(route, lengths, 1).yaw;
+      for (let distance = 4; distance <= GRID_LENGTH; distance += 4) {
+        let turn = Math.abs(along(route, lengths, distance).yaw - startYaw);
+        if (turn > Math.PI) turn = 2 * Math.PI - turn;
+        if (turn > GRID_MAX_TURN) {
+          throw new Error(`"${plan.name}" yarışının ilk ${GRID_LENGTH} metresi düz değil (${distance}. metrede ${Math.round((turn * 180) / Math.PI)}° dönüyor): başlangıç durağını düz bir yere al.`);
+        }
+      }
     }
     const path: number[] = [];
     if (raced) {
