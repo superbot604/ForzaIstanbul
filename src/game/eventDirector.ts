@@ -29,6 +29,9 @@ export interface DirectorInput {
 export interface TrialResult {
   event: MapEvent;
   seconds: number;
+  /** Rakipli yarışta bitiş sırası ve yarışan sayısı; denemede `null`. */
+  place: number | null;
+  racers: number;
   reward: Reward;
 }
 
@@ -64,7 +67,8 @@ export class EventDirector {
   constructor(events: readonly MapEvent[], progress: Progress) {
     this.events = events;
     this.progress = progress;
-    this.trials = events.filter((event) => event.kind === 'trial');
+    // Başlatılan etkinlikler: denemeler ve rakipli yarışlar.
+    this.trials = events.filter((event) => event.kind !== 'speed');
     this.traps = events.filter((event) => event.kind === 'speed');
   }
 
@@ -99,7 +103,7 @@ export class EventDirector {
         this.run = null;
         return commands;
       }
-      if (this.run.update(dt, input.position)) {
+      if (this.run.update(dt, input.position, input.speedKmh / 3.6)) {
         const finished = this.run.phase === 'finished';
         commands.push({ type: 'gate', finished });
         if (finished) this.finish(this.run);
@@ -151,7 +155,14 @@ export class EventDirector {
   }
 
   private finish(run: TrialRun): void {
-    this.result = { event: run.event, seconds: run.elapsed, reward: this.progress.record(run.event, run.elapsed) };
+    const place = run.raced ? run.place : null;
+    this.result = {
+      event: run.event,
+      seconds: run.elapsed,
+      place,
+      racers: run.rivals.length + 1,
+      reward: this.progress.record(run.event, run.elapsed, place ?? undefined),
+    };
     this.resultTimer = RESULT_SECONDS;
     this.run = null;
   }

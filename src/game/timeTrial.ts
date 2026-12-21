@@ -1,8 +1,9 @@
 /**
- * Zamana karşı yarışın kuralları: geri sayım, sırayla geçilen kapılar, süre ve madalya.
+ * Etkinlik kuralları: geri sayım, sırayla geçilen kapılar, turlar, süre, rakiplere göre sıra ve madalya.
  * Sabit adımda ilerler ve Three.js içe aktarmaz; Node'da test edilir.
  */
 import type { EventGate, MapEvent } from '../map/eventFormat';
+import { createRacePath, createRivals, lateralOffset, nearestDistance, updateRivals, type RacePath, type Rival } from './rivals';
 
 export type Medal = 'gold' | 'silver' | 'bronze';
 export type TrialPhase = 'countdown' | 'running' | 'finished';
@@ -53,7 +54,12 @@ export function crossedGate(gate: EventGate, before: GroundPoint, after: GroundP
   return lateral <= gate.w / 2 + GATE_SLACK;
 }
 
-/** Tek bir zamana karşı denemesi. */
+/** Sıralamaya göre madalya: ilk üç. */
+export function medalForPlace(place: number): Medal | null {
+  return place === 1 ? 'gold' : place === 2 ? 'silver' : place === 3 ? 'bronze' : null;
+}
+
+/** Tek bir etkinlik denemesi: zamana karşı ya da rakipli yarış (sprint, tur yarışı). */
 export class TrialRun {
   readonly event: MapEvent;
   phase: TrialPhase = 'countdown';
@@ -61,14 +67,62 @@ export class TrialRun {
   countdown = COUNTDOWN_SECONDS;
   /** Başlangıçtan beri geçen süre (s). */
   elapsed = 0;
-  /** Sıradaki kapının dizini; bitince kapı sayısına eşittir. */
+  /** Geçilen kapı sayısı, turlar boyunca artar; bitince `totalGates` değerine eşittir. */
   nextGate = 0;
+  /** Tur sayısı ve yarış boyunca geçilecek toplam kapı. */
+  readonly laps: number;
+  readonly totalGates: number;
+  /** Rakipler ve izledikleri yol; zamana karşı denemede boştur. */
+  readonly rivals: Rival[];
+  readonly path: RacePath | null;
+  /** Oyuncunun rota boyunca kat ettiği mesafe (m), kapılardan hesaplanır. */
+  playerDistance = 0;
+  /** Bitişteki sıra; yarış sürerken `null`. */
+  place: number | null = null;
   /** Her kapıdan geçiş süresi (s). */
   readonly splits: number[] = [];
   private last: GroundPoint | null = null;
 
   constructor(event: MapEvent) {
     this.event = event;
+    this.laps = Math.max(1, event.laps ?? 1);
+    this.totalGates = event.gates.length * this.laps;
+    const raced = (event.kind === 'sprint' || event.kind === 'circuit') && event.path !== undefined && event.path.length >= 6;
+    this.path = raced ? createRacePath(event.path!, event.kind === 'circuit') : null;
+    this.rivals = this.path ? createRivals(event.rivals ?? 0) : [];
+  }
+
+  /** Rakipli yarış mı? */
+  get raced(): boolean {
+    return this.path !== null;
+  }
+
+  /** Sıradaki kapı; yarış bittiyse `null`. */
+  get gate(): EventGate | null {
+    return this.nextGate < this.totalGates ? this.event.gates[this.nextGate % this.event.gates.length] ?? null : null;
+  }
+
+  /** Sıradaki kapıdan sonraki kapı. */
+  get followingGate(): EventGate | null {
+    return this.nextGate + 1 < this.totalGates ? this.event.gates[(this.nextGate + 1) % this.event.gates.length] ?? null : null;
+  }
+
+  /** Sıradaki kapı bitiş çizgisi mi? */
+  get finishNext(): boolean {
+    return this.nextGate === this.totalGates - 1;
+  }
+
+  /** Süren tur, 1'den başlar. */
+  get lap(): number {
+    return Math.min(this.laps, Math.floor(this.nextGate / this.event.gates.length) + 1);
+  }
+
+  /** Oyuncunun o anki sırası: önündeki rakip sayısı + 1. */
+  get position(): number {
+    if (this.place !== null) return this.place;
+    let ahead = 0;
+    for (const rival of this.rivals) if (rival.finishTime !== null || rival.distance > this.playerDistance) ahead++;
+    return ahead + 1;
   }
 
   /** Geri sayım sürerken araç yerinde tutulur. */
@@ -77,11 +131,15 @@ export class TrialRun {
   }
 
   get medal(): Medal | null {
-    return this.phase === 'finished' ? medalFor(this.event.targets, this.elapsed) : null;
+    if (this.phase !== 'finished') return null;
+    return this.raced ? medalForPlace(this.place ?? 99) : medalFor(this.event.targets, this.elapsed);
   }
 
-  /** Bir sabit adım ilerletir. Bu adımda kapıdan geçildiyse `true` döner. */
-  update(dt: number, position: GroundPoint): boolean {
+  /**
+   * Bir sabit adım ilerletir. Bu adımda kapıdan geçildiyse `true` döner.
+   * @param speed oyuncunun hızı (m/s); rakipler oyuncuya çarpmamak için kullanır
+   */
+  update(dt: number, position: GroundPoint, speed = 0): boolean {
     if (this.phase === 'countdown') {
       this.countdown -= dt;
       if (this.countdown <= 0) {
@@ -96,11 +154,39 @@ export class TrialRun {
     this.elapsed += dt;
     const before = this.last ?? position;
     this.last = { x: position.x, z: position.z };
-    const gate = this.event.gates[this.nextGate];
-    if (!gate || !crossedGate(gate, before, position)) return false;
-    this.splits.push(this.elapsed);
-    this.nextGate++;
-    if (this.nextGate >= this.event.gates.length) this.phase = 'finished';
-    return true;
+    const gate = this.gate;
+    const crossed = gate !== null && crossedGate(gate, before, position);
+    if (crossed) {
+      this.splits.push(this.elapsed);
+      this.nextGate++;
+    }
+
+    // Oyuncunun mesafesi: rakipli yarışta rota üzerindeki izdüşümü. Geçilen kapılar alt ve üst sınırı
+    // verir; kestirmeden giden ya da kapı atlayan araç sıralamada öne geçmiş sayılmaz.
+    const spacing = this.event.length / this.event.gates.length;
+    if (this.path) {
+      const along = nearestDistance(this.path, position.x, position.z, this.playerDistance);
+      this.playerDistance = Math.min((this.nextGate + 1) * spacing, Math.max(this.nextGate * spacing, along));
+    } else {
+      this.playerDistance = this.nextGate * spacing;
+    }
+
+    if (this.path) {
+      const raceLength = this.event.length * this.laps;
+      updateRivals(this.rivals, this.path, dt, {
+        raceLength,
+        elapsed: this.elapsed,
+        playerDistance: this.playerDistance,
+        playerSpeed: speed,
+        playerLane: lateralOffset(this.path, this.playerDistance, position.x, position.z),
+      });
+    }
+
+    if (crossed && this.nextGate >= this.totalGates) {
+      // Sıra: oyuncudan önce bitiren rakipler.
+      this.place = 1 + this.rivals.filter((rival) => rival.finishTime !== null && rival.finishTime < this.elapsed).length;
+      this.phase = 'finished';
+    }
+    return crossed;
   }
 }

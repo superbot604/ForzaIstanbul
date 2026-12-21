@@ -4,7 +4,9 @@ import { formatTime, MEDAL_LABEL } from '../game/timeTrial';
 import type { MapEvent } from '../map/eventFormat';
 import type { Reward } from '../game/progress';
 
-const KIND_LABEL: Record<MapEvent['kind'], string> = { trial: 'Zamana karşı', speed: 'Hız noktası' };
+const KIND_LABEL: Record<MapEvent['kind'], string> = {
+  trial: 'Zamana karşı', speed: 'Hız noktası', sprint: 'Sprint', circuit: 'Tur yarışı',
+};
 
 const number = new Intl.NumberFormat('tr-TR');
 
@@ -70,11 +72,15 @@ export function createRaceHud(root: Document = document): RaceHud {
         toast(null);
       }
       if (run) {
-        const gates = run.event.gates.length;
         name(run.event.name);
         time(formatTime(run.elapsed));
         const best = director.best(run.event.id);
-        info(`Kapı ${Math.min(run.nextGate + 1, gates)}/${gates} · Altın ${formatTime(run.event.targets[0])}` + (best === null ? '' : ` · En iyi ${formatTime(best)}`));
+        const gate = `Kapı ${Math.min(run.nextGate + 1, run.totalGates)}/${run.totalGates}`;
+        if (run.raced) {
+          info(`Sıra ${run.position}/${run.rivals.length + 1}` + (run.laps > 1 ? ` · Tur ${run.lap}/${run.laps}` : '') + ` · ${gate}`);
+        } else {
+          info(`${gate} · Altın ${formatTime(run.event.targets[0])}` + (best === null ? '' : ` · En iyi ${formatTime(best)}`));
+        }
         countdown(run.phase === 'countdown' ? String(Math.max(1, Math.ceil(run.countdown))) : run.elapsed < 1 ? 'BAŞLA' : null);
       } else {
         countdown(null);
@@ -83,9 +89,14 @@ export function createRaceHud(root: Document = document): RaceHud {
       const nearby = !run && !director.result ? director.nearby : null;
       if (nearby) {
         const best = director.best(nearby.id);
+        const laps = nearby.laps ?? 1;
+        const detail = nearby.kind === 'trial'
+          ? `Altın ${formatTime(nearby.targets[0])}`
+          : `${nearby.rivals ?? 0} rakip` + (laps > 1 ? ` · ${laps} tur` : '');
+        const held = director.progress.medal(nearby.id);
         prompt(
-          `<strong>${nearby.name}</strong>${KIND_LABEL[nearby.kind]} · ${kilometres(nearby.length)} · Altın ${formatTime(nearby.targets[0])}` +
-            (best === null ? '' : ` · En iyi ${formatTime(best)}`) + '\nBaşlamak için Enter',
+          `<strong>${nearby.name}</strong>${KIND_LABEL[nearby.kind]} · ${kilometres(nearby.length * laps)} · ${detail}` +
+            (best === null ? '' : ` · En iyi ${formatTime(best)}`) + (held ? ` · ${MEDAL_LABEL[held]}` : '') + '\nBaşlamak için Enter',
         );
       } else {
         prompt(null);
@@ -94,9 +105,12 @@ export function createRaceHud(root: Document = document): RaceHud {
       const done = director.result;
       if (done) {
         const { reward } = done;
+        const place = done.place === null ? '' : `${done.place}. sıra (${done.racers} araç) · `;
         const medal = reward.medal
-          ? `<span class="medal ${reward.medal}">${MEDAL_LABEL[reward.medal]} madalya</span>`
-          : `<span class="medal">Madalya yok · Bronz ${formatTime(done.event.targets[2])}</span>`;
+          ? `<span class="medal ${reward.medal}">${place}${MEDAL_LABEL[reward.medal]} madalya</span>`
+          : done.place === null
+            ? `<span class="medal">Madalya yok · Bronz ${formatTime(done.event.targets[2])}</span>`
+            : `<span class="medal">${place}Madalya ilk üçe</span>`;
         const best = reward.record
           ? reward.previousBest === null ? 'İlk süren kaydedildi' : `Yeni en iyi süre (önceki ${formatTime(reward.previousBest)})`
           : `En iyi süren ${formatTime(reward.previousBest ?? done.seconds)}`;

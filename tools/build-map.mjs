@@ -37,6 +37,10 @@ const EVENTS = [
   { id: 'sahil', name: 'Sahil Yolu', kind: 'trial', stops: [[-1000, 745], [-525, 600], [815, -21], [930, -75]] },
   { id: 'barbaros', name: 'Barbaros Tırmanışı', kind: 'trial', pace: 0.9, stops: [[-520, 620], [-650, -820]] },
   { id: 'palanga', name: 'Palanga Yokuşu', kind: 'trial', pace: 0.8, stops: [[775, -55], [-300, -800]] },
+  // Rakipli yarışlar.
+  { id: 'dereboyu', name: 'Dereboyu Sprinti', kind: 'sprint', stops: [[690, -660], [800, -90]] },
+  { id: 'inis', name: 'Bulvar İnişi', kind: 'sprint', stops: [[-498, -622], [-563, -228], [-620, 242], [-560, 520]] },
+  { id: 'besiktas', name: 'Beşiktaş Turu', kind: 'circuit', laps: 3, stops: [[-620, 242], [-563, -228], [-924, -200], [-1084, -156], [-956, 497], [-825, 683], [-620, 242]] },
   // Hız noktaları: duraklar yaklaşma yolunu verir, kapı son durakta durur. Hedefler km/sa.
   { id: 'hiz-ciragan', name: 'Çırağan Düzlüğü', kind: 'speed', stops: [[-300, 480], [150, 330]], targets: [170, 140, 110] },
   { id: 'hiz-barbaros', name: 'Barbaros İnişi', kind: 'speed', stops: [[-600, -500], [-560, 100]], targets: [190, 160, 130] },
@@ -160,7 +164,7 @@ function build() {
     console.log(
       event.kind === 'speed'
         ? `hız noktası: ${event.name}, x ${event.start.x}, z ${event.start.z}, hedefler ${event.targets.join(' / ')} km/sa`
-        : `etkinlik: ${event.name}, ${event.length} m, ${event.gates.length} kapı, hedefler ${event.targets.join(' / ')} s`,
+        : `${event.kind}: ${event.name}, ${event.length} m, ${event.gates.length} kapı, hedefler ${event.targets.join(' / ')} s`,
     );
   }
 

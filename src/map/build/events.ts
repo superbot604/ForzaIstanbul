@@ -17,6 +17,10 @@ export interface EventPlan {
   targets?: [number, number, number];
   /** Hedef hızların çarpanı: virajlı ya da yokuşlu rotada 1'den küçük verilir. */
   pace?: number;
+  /** Tur yarışında tur sayısı. Tur yarışının son durağı ilk durağıyla aynı olmalıdır. */
+  laps?: number;
+  /** Rakipli yarışta rakip sayısı. */
+  rivals?: number;
 }
 
 /** Kapılar arasındaki yaklaşık uzaklık (m). */
@@ -31,6 +35,10 @@ const MIN_GATE_WIDTH = 14;
 const TARGET_SPEEDS = [31, 25, 18] as const;
 /** Kalkış payı (s): durduğu yerden hızlanma. */
 const LAUNCH_TIME = 4;
+/** Rakiplerin izlediği yolun örnekleme aralığı (m). */
+const PATH_STEP = 4;
+const DEFAULT_RIVALS = 4;
+const DEFAULT_LAPS = 3;
 
 export type RoadHeight = (x: number, z: number, road: RoadFeature) => number;
 
@@ -89,17 +97,39 @@ export function buildEvents(plans: readonly EventPlan[], roads: readonly RoadFea
     }
     const { road: _startRoad, ...start } = pose(route, lengths, 0, height);
 
+    const raced = plan.kind === 'sprint' || plan.kind === 'circuit';
+    if (plan.kind === 'circuit' && route[0]!.point !== route[route.length - 1]!.point) {
+      throw new Error(`"${plan.name}" tur yarışının rotası kapanmıyor: son durak ilk durakla aynı olmalı.`);
+    }
+    // Rota aynı yoldan gidip geri dönüyorsa durak yanlış yere düşmüştür.
+    for (let i = 2; i < route.length; i++) {
+      if (route[i]!.point === route[i - 2]!.point) throw new Error(`"${plan.name}" rotası aynı yoldan geri dönüyor (x ${Math.round(route[i - 1]!.point[0])}, z ${Math.round(route[i - 1]!.point[1])}).`);
+    }
+    const path: number[] = [];
+    if (raced) {
+      const pieces = Math.max(1, Math.round(total / PATH_STEP));
+      for (let i = 0; i <= pieces; i++) {
+        const here = along(route, lengths, (total * i) / pieces);
+        path.push(
+          Math.round(here.point[0] / OVERVIEW_UNIT),
+          Math.round(height(here.point[0], here.point[1], here.road) / OVERVIEW_UNIT),
+          Math.round(here.point[1] / OVERVIEW_UNIT),
+        );
+      }
+    }
+
     const line = simplify(route.map((step) => step.point), 0.5);
     return {
       id: plan.id,
       name: plan.name,
       kind: plan.kind,
       length: Math.round(total),
-      targets: plan.targets ?? (TARGET_SPEEDS.map((speed) => Math.round(total / (speed * (plan.pace ?? 1)) + LAUNCH_TIME)) as [number, number, number]),
+      targets: raced ? [1, 2, 3] : plan.targets ?? (TARGET_SPEEDS.map((speed) => Math.round(total / (speed * (plan.pace ?? 1)) + LAUNCH_TIME)) as [number, number, number]),
       // Hız noktasının yeri kapının kendisidir.
       start: plan.kind === 'speed' ? { x: gates[0]!.x, y: gates[0]!.y, z: gates[0]!.z, yaw: gates[0]!.yaw } : start,
       gates,
       route: line.flatMap((point) => [Math.round(point[0] / OVERVIEW_UNIT), Math.round(point[1] / OVERVIEW_UNIT)]),
+      ...(raced ? { path, rivals: plan.rivals ?? DEFAULT_RIVALS, laps: plan.kind === 'circuit' ? plan.laps ?? DEFAULT_LAPS : 1 } : {}),
     };
   });
 }

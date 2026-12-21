@@ -4,6 +4,8 @@ import type { EventGate, MapEvent } from '../map/eventFormat';
 import type { EventDirector } from './eventDirector';
 
 const BEACON_COLOR = 0x39c6ff;
+/** Rakipli yarışların başlangıç rengi. */
+const RACE_COLOR = 0xff5d7a;
 const GATE_COLOR = 0xffb020;
 const NEXT_GATE_COLOR = 0xffffff;
 const FINISH_COLOR = 0x4dff88;
@@ -65,12 +67,15 @@ export function createEventMarkers(scene: THREE.Scene, events: readonly MapEvent
   const ringGeometry = new THREE.RingGeometry(BEACON_RADIUS - 0.5, BEACON_RADIUS, 32);
   const beaconMaterial = glow(BEACON_COLOR, 0.2);
   const ringMaterial = glow(BEACON_COLOR, 0.85);
+  const raceBeaconMaterial = glow(RACE_COLOR, 0.2);
+  const raceRingMaterial = glow(RACE_COLOR, 0.85);
   const beacons = new THREE.Group();
   for (const event of events) {
-    if (event.kind !== 'trial') continue;
-    const column = new THREE.Mesh(beaconGeometry, beaconMaterial);
+    if (event.kind === 'speed') continue;
+    const raced = event.kind !== 'trial';
+    const column = new THREE.Mesh(beaconGeometry, raced ? raceBeaconMaterial : beaconMaterial);
     column.position.set(event.start.x, event.start.y + BEACON_LIFT + BEACON_HEIGHT / 2, event.start.z);
-    const ring = new THREE.Mesh(ringGeometry, ringMaterial);
+    const ring = new THREE.Mesh(ringGeometry, raced ? raceRingMaterial : ringMaterial);
     ring.rotation.x = -Math.PI / 2;
     ring.position.set(event.start.x, event.start.y + 0.15, event.start.z);
     beacons.add(column, ring);
@@ -104,15 +109,14 @@ export function createEventMarkers(scene: THREE.Scene, events: readonly MapEvent
       beacons.visible = !run;
       traps.visible = !run;
       beaconMaterial.opacity = 0.16 + 0.06 * Math.sin(time * 2.4);
+      raceBeaconMaterial.opacity = beaconMaterial.opacity;
       next.root.visible = false;
       following.root.visible = false;
       if (!run) return;
-      const gates = run.event.gates;
-      const last = gates.length - 1;
-      const first = gates[run.nextGate];
-      if (first) placeGate(next, first, run.nextGate === last ? FINISH_COLOR : GATE_COLOR);
-      const second = gates[run.nextGate + 1];
-      if (second) placeGate(following, second, run.nextGate + 1 === last ? FINISH_COLOR : NEXT_GATE_COLOR);
+      const first = run.gate;
+      if (first) placeGate(next, first, run.finishNext ? FINISH_COLOR : GATE_COLOR);
+      const second = run.followingGate;
+      if (second) placeGate(following, second, run.nextGate + 2 === run.totalGates ? FINISH_COLOR : NEXT_GATE_COLOR);
       following.materials[1]!.opacity = 0.1;
       next.materials[1]!.opacity = 0.22 + 0.08 * Math.sin(time * 6);
     },

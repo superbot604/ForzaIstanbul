@@ -23,6 +23,7 @@ import { createTestTrackWorld } from './world/testTrackWorld';
 import { EventDirector } from './game/eventDirector';
 import { Progress, parseSave } from './game/progress';
 import { createEventMarkers, type EventMarkers } from './game/eventMarkers';
+import { createRivalCars } from './game/rivalCars';
 import type { EventFile, RoadOverview } from './map/eventFormat';
 import { createMinimap, type Minimap } from './ui/minimap';
 import { createRaceHud } from './ui/raceHud';
@@ -60,6 +61,9 @@ interface DebugState {
   event: { id: string; phase: string; gate: number; elapsed: number } | null;
   /** Haritadaki etkinlik sayısı. */
   events: number;
+  /** Rakipli yarışta oyuncunun sırası ve rakip sayısı; yoksa 0. */
+  position: number;
+  rivals: number;
   /** Oyuncunun kredisi ve itibarı. */
   credits: number;
   reputation: number;
@@ -93,6 +97,8 @@ const state: DebugState = {
   triangles: 0,
   event: null,
   events: 0,
+  position: 0,
+  rivals: 0,
   credits: 0,
   reputation: 0,
   error: null,
@@ -170,8 +176,12 @@ async function start(): Promise<void> {
   const car = createCarVisual(vehicle.tuning);
   world.scene.add(car.root);
   // Gerçekçi model arkadan yüklenir; gelene kadar (ya da gelmezse) kodla modellenmiş araç görünür.
+  // Rakip araçlar: yalnızca rakipli yarışta görünür.
+  const rivalCars = createRivalCars(world.scene, physics, vehicle.tuning);
   void loadCarModel(new URL('assets/models/', document.baseURI), vehicle.tuning).then((model) => {
-    if (model) car.useModel(model);
+    if (!model) return;
+    car.useModel(model);
+    rivalCars.useModel(model);
   });
   const carPose = new PoseBuffer(vehicle.body);
 
@@ -381,6 +391,7 @@ async function start(): Promise<void> {
       vehicle.body.setLinvel({ x: 0, y: Math.min(0, velocity.y), z: 0 }, true);
     }
 
+    rivalCars.step(director.run);
     vehicle.update(drive, dt);
     physics.step();
 
@@ -395,12 +406,15 @@ async function start(): Promise<void> {
     const run = director.run;
     state.credits = director.progress.credits;
     state.reputation = director.progress.reputation;
+    state.position = run?.raced ? run.position : 0;
+    state.rivals = run?.rivals.length ?? 0;
     state.event = run ? { id: run.event.id, phase: run.phase, gate: run.nextGate, elapsed: run.elapsed } : null;
   }
 
   function render(alpha: number, frameDt: number): void {
     carPose.apply(car.root, alpha);
     car.setWheels(vehicle.wheelStates());
+    rivalCars.render(alpha);
 
     chase.update(car.root.position, car.root.quaternion, vehicle.forwardSpeed(), frameDt);
     world.beforeRender(alpha, car.root.position, vehicle.body.linvel());

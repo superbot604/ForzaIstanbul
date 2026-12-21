@@ -1,6 +1,7 @@
 /** Küçük harita: aracın çevresindeki yollar, etkinlik noktaları ve denemenin rotası. Araç hep yukarı bakar. */
 import { OVERVIEW_UNIT, type MapEvent, type RoadOverview } from '../map/eventFormat';
 import type { EventDirector } from '../game/eventDirector';
+import { rivalPose } from '../game/rivals';
 
 /** Haritanın gösterdiği yarıçap (m). */
 const RANGE = 260;
@@ -119,12 +120,19 @@ export function createMinimap(canvas: HTMLCanvasElement, overview: RoadOverview,
         const gates = run.event.gates;
         const finish = gates[gates.length - 1];
         if (finish) dot(finish.x, finish.z, '#4dff88', 5, true);
-        const next = gates[run.nextGate];
-        if (next && next !== finish) dot(next.x, next.z, '#ffb020', 4.5, true);
+        const next = run.gate;
+        if (next && !run.finishNext) dot(next.x, next.z, '#ffb020', 4.5, true);
+        if (run.path) {
+          for (const rival of run.rivals) {
+            const pose = rivalPose(run.path, rival);
+            dot(pose.x, pose.z, '#ff5d7a', 3.5, false);
+          }
+        }
       } else {
         for (const event of events) {
           // Denemeler harita dışındayken kenara iğnelenir; hız noktaları yalnızca yakındayken görünür.
           if (event.kind === 'trial') dot(event.start.x, event.start.z, '#39c6ff', 5, true);
+          else if (event.kind !== 'speed') dot(event.start.x, event.start.z, '#ff5d7a', 5, true);
           else dot(event.start.x, event.start.z, '#c58cff', 4, false);
         }
       }
