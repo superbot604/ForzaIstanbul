@@ -22,15 +22,16 @@ export interface EventGate extends EventPose {
   w: number;
 }
 
-export type EventKind = 'trial';
+/** `trial`: zamana karşı deneme. `speed`: hız noktası, tek kapıdan en yüksek hızla geçilir. */
+export type EventKind = 'trial' | 'speed';
 
 export interface MapEvent {
   id: string;
   name: string;
   kind: EventKind;
-  /** Rota uzunluğu (m). */
+  /** Rota uzunluğu (m); hız noktasında yaklaşma yolunun uzunluğu. */
   length: number;
-  /** Altın, gümüş ve bronz için hedef süreler (s). */
+  /** Altın, gümüş ve bronz hedefleri: denemede süre (s), hız noktasında hız (km/sa). */
   targets: [number, number, number];
   start: EventPose;
   gates: EventGate[];

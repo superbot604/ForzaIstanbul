@@ -10,6 +10,13 @@ export interface EventPlan {
   kind: MapEvent['kind'];
   /** Rotanın geçtiği duraklar (dünya koordinatı, m); en yakın yol düğümüne oturtulur. */
   stops: Point[];
+  /**
+   * Hız noktasının hedef hızları (km/sa; altın, gümüş, bronz). Hız noktasında duraklar yaklaşma yolunu
+   * verir: kapı son durağa konur.
+   */
+  targets?: [number, number, number];
+  /** Hedef hızların çarpanı: virajlı ya da yokuşlu rotada 1'den küçük verilir. */
+  pace?: number;
 }
 
 /** Kapılar arasındaki yaklaşık uzaklık (m). */
@@ -17,8 +24,11 @@ const GATE_SPACING = 140;
 /** Kapı, yolun iki yanından bu kadar taşar (m): kaldırımdan geçen araç da sayılır. */
 const GATE_MARGIN = 4;
 const MIN_GATE_WIDTH = 14;
-/** Hedef sürelerin ortalama hızları (m/s): altın, gümüş, bronz. */
-const TARGET_SPEEDS = [19, 15, 11] as const;
+/**
+ * Hedef sürelerin ortalama hızları (m/s): altın, gümüş, bronz. Gerçek sürüşle ayarlandı: Sahil Yolu'nda
+ * ikinci denemede ortalama 29 m/s tutuldu; altın bunun biraz üstünü ister.
+ */
+const TARGET_SPEEDS = [31, 25, 18] as const;
 /** Kalkış payı (s): durduğu yerden hızlanma. */
 const LAUNCH_TIME = 4;
 
@@ -70,7 +80,8 @@ export function buildEvents(plans: readonly EventPlan[], roads: readonly RoadFea
     }
     const total = lengths[lengths.length - 1]!;
 
-    const count = Math.max(1, Math.round(total / GATE_SPACING));
+    if (plan.kind === 'speed' && !plan.targets) throw new Error(`"${plan.name}" hız noktasının hedef hızları yok.`);
+    const count = plan.kind === 'speed' ? 1 : Math.max(1, Math.round(total / GATE_SPACING));
     const gates: EventGate[] = [];
     for (let i = 1; i <= count; i++) {
       const { road, ...at } = pose(route, lengths, (total * i) / count, height);
@@ -84,8 +95,9 @@ export function buildEvents(plans: readonly EventPlan[], roads: readonly RoadFea
       name: plan.name,
       kind: plan.kind,
       length: Math.round(total),
-      targets: TARGET_SPEEDS.map((speed) => Math.round(total / speed + LAUNCH_TIME)) as [number, number, number],
-      start,
+      targets: plan.targets ?? (TARGET_SPEEDS.map((speed) => Math.round(total / (speed * (plan.pace ?? 1)) + LAUNCH_TIME)) as [number, number, number]),
+      // Hız noktasının yeri kapının kendisidir.
+      start: plan.kind === 'speed' ? { x: gates[0]!.x, y: gates[0]!.y, z: gates[0]!.z, yaw: gates[0]!.yaw } : start,
       gates,
       route: line.flatMap((point) => [Math.round(point[0] / OVERVIEW_UNIT), Math.round(point[1] / OVERVIEW_UNIT)]),
     };

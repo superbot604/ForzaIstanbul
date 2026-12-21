@@ -120,6 +120,12 @@ Sütunun altındaki halkaya girip **Enter** (oyun kolunda X) ile etkinlik başla
   beyaz kapı ondan sonraki, yeşil kapı bitiştir. Süre altın, gümüş ve bronz hedeflerle karşılaştırılır;
   en iyi süre tarayıcıda saklanır.
 - Pilot bölgede üç deneme var: Sahil Yolu, Barbaros Tırmanışı, Palanga Yokuşu.
+- **Hız noktası:** mor kapıdan (küçük haritada mor nokta) serbest dolaşımda, iki yönden de geçilebilir;
+  geçiş hızı altın, gümüş ve bronz hedeflerle karşılaştırılır. Pilot bölgede üç nokta var: Çırağan
+  Düzlüğü, Barbaros İnişi, Viyadük.
+- **Kredi ve itibar:** madalyalar kredi ve itibar kazandırır; daha iyi madalya alınca yalnızca aradaki
+  fark ödenir. İtibar seviyeyi yükseltir. İlerleme tarayıcıda saklanır (`istanbul-yaris.kayit`); ödül
+  kuralları `src/game/progress.ts` içindedir.
 - Etkinlikler `tools/build-map.mjs` içindeki `EVENTS` listesinde durak noktalarıyla tanımlanır; rota,
   kapılar ve hedef süreler harita derlenirken yol ağından üretilir (`public/map/events.json`).
 - `?event=sahil` oyunu o etkinliğin başlangıcında açar (deneme için).
@@ -132,7 +138,7 @@ Sütunun altındaki halkaya girip **Enter** (oyun kolunda X) ile etkinlik başla
 | 1. Sürüş prototipi | Sürüş hissini bulmak | Test pistinde araç 60 karede sürülüyor, his onaylı | Sürüyor (his onayı bekliyor) |
 | 2. Harita hattı | Gerçek İstanbul'da sürmek | Pilot bölge 50 ms'yi aşan takılma olmadan sürülüyor | Tamamlandı (gerçek tarayıcıda en uzun kare 25 ms; tünel geometrisi tüneli olan bölgeye ertelendi) |
 | 3. Görsel dilim | Hedef kaliteyi göstermek | Pilot bölge Yüksek ayarda bütçeler içinde | Tamamlandı (gerçek tarayıcıda WebGPU, Yüksek ayar: ortalama 13,9 ms, yaklaşık 72 kare/sn, bütçeyi aşan kare %0,2; çatı ve ağaç dokuları, sokak lambaları ve simge yapılar Faz 5'e kaldı) |
-| 4. Oyun döngüsü | Oynanacak bir oyun | 30 dakikalık kesintisiz oynanış | Sürüyor (etkinlik altyapısı, zamana karşı denemeler, küçük harita hazır; sırada hız noktaları, kredi ve itibar, kayıt) |
+| 4. Oyun döngüsü | Oynanacak bir oyun | 30 dakikalık kesintisiz oynanış | Sürüyor (etkinlik altyapısı, zamana karşı denemeler, küçük harita, hız noktaları, kredi ve itibar, yerel kayıt hazır; sırada rakipler, sprint ve tur yarışı) |
 | 5. İçerik | Dünyayı büyütmek | Bölgeler arası kesintisiz geçiş | |
 | 6. Cila ve yayın | Herkese açmak | Üç tarayıcıda bütçeler tutuyor | |
 

@@ -51,7 +51,8 @@ try {
           const first = await page.evaluate(() => ({ ...window.__race }));
           if (first.error) throw new Error(first.error);
           await page.waitForFunction(
-            (start) => window.__race.frames >= start.frames + 30 && window.__race.steps > start.steps,
+            // Cihaz kaybında sayfa yeniden açılır; yeni sayfa hazır olana kadar durum nesnesi yoktur.
+            (start) => window.__race?.ready && window.__race.frames >= start.frames + 30 && window.__race.steps > start.steps,
             first,
             { timeout: 60_000 },
           );

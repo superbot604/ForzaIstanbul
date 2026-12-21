@@ -33,9 +33,14 @@ const REGION = {
  * yol düğümüne oturtulur; aradaki rota yol ağında bulunur.
  */
 const EVENTS = [
-  { id: 'sahil', name: 'Sahil Yolu', kind: 'trial', stops: [[-1000, 745], [-525, 600], [815, -21], [1090, -130]] },
-  { id: 'barbaros', name: 'Barbaros Tırmanışı', kind: 'trial', stops: [[-520, 620], [-680, -1000]] },
-  { id: 'palanga', name: 'Palanga Yokuşu', kind: 'trial', stops: [[775, -55], [-388, -875]] },
+  // Bitişler bölge sınırından en az 150 m içeridedir: çizgiyi hızla geçen araç haritanın dışına çıkmasın.
+  { id: 'sahil', name: 'Sahil Yolu', kind: 'trial', stops: [[-1000, 745], [-525, 600], [815, -21], [930, -75]] },
+  { id: 'barbaros', name: 'Barbaros Tırmanışı', kind: 'trial', pace: 0.9, stops: [[-520, 620], [-650, -820]] },
+  { id: 'palanga', name: 'Palanga Yokuşu', kind: 'trial', pace: 0.8, stops: [[775, -55], [-300, -800]] },
+  // Hız noktaları: duraklar yaklaşma yolunu verir, kapı son durakta durur. Hedefler km/sa.
+  { id: 'hiz-ciragan', name: 'Çırağan Düzlüğü', kind: 'speed', stops: [[-300, 480], [150, 330]], targets: [170, 140, 110] },
+  { id: 'hiz-barbaros', name: 'Barbaros İnişi', kind: 'speed', stops: [[-600, -500], [-560, 100]], targets: [190, 160, 130] },
+  { id: 'hiz-viyaduk', name: 'Viyadük', kind: 'speed', stops: [[500, -600], [830, -680]], targets: [210, 180, 150] },
 ];
 // OpenStreetMap API'si tek istekte en çok 50.000 düğüm verir; bölge küçük parçalara bölünür.
 const GRID = 4;
@@ -152,7 +157,11 @@ function build() {
   writeFileSync(join(outDir, 'events.json'), JSON.stringify(events));
   writeFileSync(join(outDir, 'roads.json'), JSON.stringify(overview));
   for (const event of events.events) {
-    console.log(`etkinlik: ${event.name}, ${event.length} m, ${event.gates.length} kapı, hedefler ${event.targets.join(' / ')} s`);
+    console.log(
+      event.kind === 'speed'
+        ? `hız noktası: ${event.name}, x ${event.start.x}, z ${event.start.z}, hedefler ${event.targets.join(' / ')} km/sa`
+        : `etkinlik: ${event.name}, ${event.length} m, ${event.gates.length} kapı, hedefler ${event.targets.join(' / ')} s`,
+    );
   }
 
   const count = (pick) => [...tiles.values()].reduce((sum, tile) => sum + pick(tile).length, 0);

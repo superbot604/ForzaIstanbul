@@ -122,7 +122,11 @@ export function createMinimap(canvas: HTMLCanvasElement, overview: RoadOverview,
         const next = gates[run.nextGate];
         if (next && next !== finish) dot(next.x, next.z, '#ffb020', 4.5, true);
       } else {
-        for (const event of events) dot(event.start.x, event.start.z, '#39c6ff', 5, true);
+        for (const event of events) {
+          // Denemeler harita dışındayken kenara iğnelenir; hız noktaları yalnızca yakındayken görünür.
+          if (event.kind === 'trial') dot(event.start.x, event.start.z, '#39c6ff', 5, true);
+          else dot(event.start.x, event.start.z, '#c58cff', 4, false);
+        }
       }
 
       // Araç: ortada, yukarı bakan ok.

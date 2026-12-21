@@ -7,6 +7,7 @@ const BEACON_COLOR = 0x39c6ff;
 const GATE_COLOR = 0xffb020;
 const NEXT_GATE_COLOR = 0xffffff;
 const FINISH_COLOR = 0x4dff88;
+const TRAP_COLOR = 0xc58cff;
 const BEACON_HEIGHT = 60;
 const BEACON_RADIUS = 4;
 /** Işık sütunu zeminden bu kadar yukarıda başlar (m): içinde duran aracı ve kamerayı boyamasın. */
@@ -66,6 +67,7 @@ export function createEventMarkers(scene: THREE.Scene, events: readonly MapEvent
   const ringMaterial = glow(BEACON_COLOR, 0.85);
   const beacons = new THREE.Group();
   for (const event of events) {
+    if (event.kind !== 'trial') continue;
     const column = new THREE.Mesh(beaconGeometry, beaconMaterial);
     column.position.set(event.start.x, event.start.y + BEACON_LIFT + BEACON_HEIGHT / 2, event.start.z);
     const ring = new THREE.Mesh(ringGeometry, ringMaterial);
@@ -76,6 +78,18 @@ export function createEventMarkers(scene: THREE.Scene, events: readonly MapEvent
   // Saydam işaretler şehrin üstüne, en son çizilir.
   beacons.traverse((object) => (object.renderOrder = 20));
   scene.add(beacons);
+
+  // Hız noktaları: serbest dolaşımda hep görünen mor kapılar.
+  const traps = new THREE.Group();
+  for (const event of events) {
+    const gate = event.kind === 'speed' ? event.gates[0] : undefined;
+    if (!gate) continue;
+    const visual = createGate();
+    placeGate(visual, gate, TRAP_COLOR);
+    visual.root.traverse((object) => (object.renderOrder = 20));
+    traps.add(visual.root);
+  }
+  scene.add(traps);
 
   const next = createGate();
   const following = createGate();
@@ -88,6 +102,7 @@ export function createEventMarkers(scene: THREE.Scene, events: readonly MapEvent
     update(director, time) {
       const run = director.run;
       beacons.visible = !run;
+      traps.visible = !run;
       beaconMaterial.opacity = 0.16 + 0.06 * Math.sin(time * 2.4);
       next.root.visible = false;
       following.root.visible = false;

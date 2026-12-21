@@ -20,7 +20,8 @@ import { formatHour } from './world/dayCycle';
 import { Vehicle } from './vehicle/vehicle';
 import { createCityWorld } from './world/cityWorld';
 import { createTestTrackWorld } from './world/testTrackWorld';
-import { EventDirector, type BestTimes } from './game/eventDirector';
+import { EventDirector } from './game/eventDirector';
+import { Progress, parseSave } from './game/progress';
 import { createEventMarkers, type EventMarkers } from './game/eventMarkers';
 import type { EventFile, RoadOverview } from './map/eventFormat';
 import { createMinimap, type Minimap } from './ui/minimap';
@@ -59,6 +60,9 @@ interface DebugState {
   event: { id: string; phase: string; gate: number; elapsed: number } | null;
   /** Haritadaki etkinlik sayısı. */
   events: number;
+  /** Oyuncunun kredisi ve itibarı. */
+  credits: number;
+  reputation: number;
   error: string | null;
   /**
    * Sahneyi küçük bir ara belleğe çizer ve içindeki farklı renk sayısını döndürür.
@@ -89,6 +93,8 @@ const state: DebugState = {
   triangles: 0,
   event: null,
   events: 0,
+  credits: 0,
+  reputation: 0,
   error: null,
   probe: null,
 };
@@ -102,29 +108,25 @@ function showError(message: string): void {
   box.hidden = false;
 }
 
-/** En iyi süreler tarayıcıda saklanır; saklama kapalıysa yalnızca oturum boyunca tutulur. */
-function createBestTimes(): BestTimes {
-  const KEY = 'istanbul-yaris.sureler';
-  let times: Record<string, number> = {};
+/** İlerleme tarayıcıda saklanır; saklama kapalıysa yalnızca oturum boyunca tutulur. */
+function loadProgress(): Progress {
+  const KEY = 'istanbul-yaris.kayit';
+  let save = parseSave(null);
   try {
-    const stored: unknown = JSON.parse(localStorage.getItem(KEY) ?? '{}');
-    if (stored && typeof stored === 'object') {
-      for (const [id, value] of Object.entries(stored)) if (typeof value === 'number' && value > 0) times[id] = value;
-    }
+    save = parseSave(localStorage.getItem(KEY));
+    // Kredi ve itibardan önceki sürümün en iyi süreleri taşınır.
+    const legacy = parseSave(JSON.stringify({ bests: JSON.parse(localStorage.getItem('istanbul-yaris.sureler') ?? '{}') as unknown }));
+    for (const [id, seconds] of Object.entries(legacy.bests)) save.bests[id] ??= seconds;
   } catch {
-    times = {};
+    // Saklama kapalı ya da okunamıyor: boş kayıtla başlanır.
   }
-  return {
-    get: (id) => times[id] ?? null,
-    set(id, seconds) {
-      times[id] = Math.round(seconds * 1000) / 1000;
-      try {
-        localStorage.setItem(KEY, JSON.stringify(times));
-      } catch {
-        // Saklama kapalı: süre bu oturumda kalır.
-      }
-    },
-  };
+  return new Progress(save, (text) => {
+    try {
+      localStorage.setItem(KEY, text);
+    } catch {
+      // Saklama kapalı: ilerleme bu oturumda kalır.
+    }
+  });
 }
 
 /** Haritanın etkinliklerini ve yol özetini okur; dosyalar yoksa oyun etkinliksiz açılır. */
@@ -175,7 +177,7 @@ async function start(): Promise<void> {
 
   // Etkinlikler: haritayla gelir. Test pistinde ya da dosyalar yoksa yalnızca serbest sürüş vardır.
   const eventData = await loadEvents(world.mapUrl);
-  const director = new EventDirector(eventData?.events.events ?? [], createBestTimes());
+  const director = new EventDirector(eventData?.events.events ?? [], loadProgress());
   state.events = director.events.length;
   let markers: EventMarkers | null = null;
   let minimap: Minimap | null = null;
@@ -366,6 +368,7 @@ async function start(): Promise<void> {
     const position = vehicle.body.translation();
     apply(director.update(dt, {
       position,
+      speedKmh: vehicle.speedKmh(),
       confirm: drive.confirm && !confirmHeld,
       cancel: drive.cancel && !cancelHeld,
     }));
@@ -390,6 +393,8 @@ async function start(): Promise<void> {
     world.afterStep();
     state.steps++;
     const run = director.run;
+    state.credits = director.progress.credits;
+    state.reputation = director.progress.reputation;
     state.event = run ? { id: run.event.id, phase: run.phase, gate: run.nextGate, elapsed: run.elapsed } : null;
   }
 
