@@ -12,6 +12,9 @@ npm run typecheck  # tip denetimi
 npm test           # birim testler
 npm run build      # statik çıktı: dist
 npm run smoke      # derlenmiş oyunu iki çizim yolunda açıp aracı süren duman testi
+npm run map:fetch  # pilot bölgenin OpenStreetMap verisini indirir (data/osm/, depoya girmez)
+npm run map:dem    # pilot bölgenin yükseklik verisini indirir (data/dem/, depoya girmez)
+npm run map:build  # indirilen veriden public/map/ altındaki harita karolarını üretir
 ```
 
 Duman testi için bir kez `npx playwright install chromium` gerekir. Başka bir Chromium kullanmak
@@ -22,6 +25,26 @@ için `CHROMIUM_PATH`, ekran görüntüsü kaydetmek için `SMOKE_SHOTS=klasör`
 Oyun WebGPU ile açılır. WebGPU yoksa ya da cihaz çalışırken kaybolursa kendiliğinden WebGL 2'ye
 düşer. `?renderer=webgl` WebGL 2 yolunu elle zorlar. Sol üstteki gösterge etkin yolu yazar.
 
+## Harita
+
+Oyun, Beşiktaş–Ortaköy sahil hattının (yaklaşık 2 km × 2 km) gerçek sokaklarında açılır.
+`?world=test` Faz 1 test pistini açar.
+
+Harita çevrimdışı derlenir: `tools/build-map.mjs` OpenStreetMap verisini 256 m'lik karolara böler
+(`public/map/`). Tarayıcı ham veriyi görmez; araç ilerledikçe çevredeki karoları indirir, bir işçi iş
+parçacığında geometriye çevirir ve geride kalanları bellekten atar. Karolar depoya girer, ham veri
+girmez. Bölgeyi büyütmek için `tools/build-map.mjs` içindeki sınırı genişletip üç komutu yeniden
+çalıştırmak yeterlidir.
+
+Arazi yüksekliği Copernicus GLO-30 verisinden gelir (30 m aralıklı). Her karo 4 m aralıklı bir
+yükseklik ızgarası taşır; arazi, yollar, kaldırımlar ve alanlar bu ızgaraya oturur, binalar yamaçta
+en alçak köşelerinin altından başlar. Derleme sırasında arazi yolların altında enine düzlenir, böylece
+yol yamaçta yana yatmaz. Fizik zemini aynı ızgaradan kurulur.
+
+Bilinen sınırlar: kaynak bir yüzey modelidir (bina ve ağaç tepelerini de ölçer), bu yüzden sık yapılı
+yerlerde zemin gerçeğinden birkaç metre yüksek çıkabilir. Köprüler şimdilik iki ucu arasında dolgu,
+tüneller yüzeyde koyu renkli yoldur; gerçek köprü ve tünel geometrisi Faz 2'nin sonraki adımıdır.
+
 ## Kontroller
 
 | İş | Klavye | Oyun kolu |
@@ -31,6 +54,7 @@ düşer. `?renderer=webgl` WebGL 2 yolunu elle zorlar. Sol üstteki gösterge et
 | Direksiyon | A / D ya da sol / sağ ok | Sol çubuk ya da yön tuşları |
 | El freni | Boşluk | Alt düğme (A / çarpı) |
 | Aracı düzelt | R | Üst düğme (Y / üçgen) |
+| Kamera: takip / kuşbakışı | C | |
 
 ## Sürüş hissini ayarlama
 
@@ -46,12 +70,14 @@ gibi sınırları denetler; ayar bu sınırların dışına çıkarsa test kalı
 | `src/core/` | Sabit adımlı oyun döngüsü, fizik duruşlarını çizim için yumuşatma |
 | `src/config/` | Araç ayarları |
 | `src/input/` | Klavye ve oyun kolu girdisi |
+| `src/map/` | Karo biçimi, koordinat izdüşümü ve harita derleme adımları (`build/`) |
 | `src/physics/` | Fizik motorunun (Rapier) kurulumu |
 | `src/vehicle/` | Araç fiziği, sürüş komutları ve yer tutucu araç gövdesi |
 | `src/render/` | Çizim hattı kurulumu, çizim yolu seçimi, takip kamerası |
-| `src/world/` | Test pisti: veri, çarpışma gövdeleri ve çizim |
+| `src/world/` | Şehir (karo geometrisi, akışla yükleme, işçi) ve test pisti |
+| `public/map/` | Derlenmiş harita karoları |
 | `tests/` | Birim ve fizik testleri (Vitest) |
-| `tools/` | Duman testi; ileride harita derleme araçları |
+| `tools/` | Duman testi ve harita derleme aracı |
 | `ASSETS.md` | Dış varlıkların kaynak ve lisans kaydı |
 
 ## Yol haritası
@@ -60,7 +86,7 @@ gibi sınırları denetler; ayar bu sınırların dışına çıkarsa test kalı
 |---|---|---|---|
 | 0. Temel | Çalışan boş iskelet | Boş sahne iki çizim yolunda açılıyor ve yayında | Tamamlandı |
 | 1. Sürüş prototipi | Sürüş hissini bulmak | Test pistinde araç 60 karede sürülüyor, his onaylı | Sürüyor (his onayı bekliyor) |
-| 2. Harita hattı | Gerçek İstanbul'da sürmek | Pilot bölge 50 ms'yi aşan takılma olmadan sürülüyor | |
+| 2. Harita hattı | Gerçek İstanbul'da sürmek | Pilot bölge 50 ms'yi aşan takılma olmadan sürülüyor | Sürüyor (sokaklar ve yükseklik hazır; sırada köprü, tünel ve takılma ölçümü) |
 | 3. Görsel dilim | Hedef kaliteyi göstermek | Pilot bölge Yüksek ayarda bütçeler içinde | |
 | 4. Oyun döngüsü | Oynanacak bir oyun | 30 dakikalık kesintisiz oynanış | |
 | 5. İçerik | Dünyayı büyütmek | Bölgeler arası kesintisiz geçiş | |

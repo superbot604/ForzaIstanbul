@@ -1,0 +1,460 @@
+import { ShapeUtils, Vector2 } from 'three';
+import { clipPolygon, type Point } from '../map/build/geometry.ts';
+import {
+  HEIGHT_CELL, HEIGHT_CELLS, TILE_SIZE, TILE_UNIT, decodeHeights, heightSampler,
+  type AreaKind, type Coords, type RoadKind, type Tile,
+} from '../map/tileFormat.ts';
+
+/** Çizime hazır, birleştirilmiş üçgen verisi. Konumlar dünya koordinatındadır (m). */
+export interface MeshData {
+  positions: Float32Array;
+  normals: Float32Array;
+  colors: Float32Array;
+  indices: Uint32Array;
+}
+
+/** Çarpışma için üçgen ağı. */
+export interface ColliderData {
+  vertices: Float32Array;
+  indices: Uint32Array;
+}
+
+/** Arazi çarpışması: karo kenarı boyunca `cells` hücreli yükseklik alanı. */
+export interface TerrainCollider {
+  cells: number;
+  /** Fizik motorunun beklediği sırada (sütun sütun: önce z artar) yükseklikler (m). */
+  heights: Float32Array;
+}
+
+export interface TileGeometry {
+  key: string;
+  /** Karonun dünya koordinatındaki merkezi (m). */
+  centerX: number;
+  centerZ: number;
+  terrain: MeshData;
+  terrainCollider: TerrainCollider;
+  /** Deniz yüzeyi (0 m'de düz). */
+  sea: MeshData | null;
+  /** Araziye serilen katmanlar, alttan üste: alanlar, kaldırımlar, yollar. Sırayla üst üste boyanır. */
+  areas: MeshData | null;
+  pavements: MeshData | null;
+  roads: MeshData | null;
+  buildings: MeshData | null;
+  collider: ColliderData | null;
+}
+
+type Color = readonly [number, number, number];
+
+const hex = (value: number): Color => {
+  // sRGB'den doğrusal renge: tepe noktası renkleri doğrusal uzayda verilir.
+  const channel = (c: number) => {
+    const s = c / 255;
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  return [channel((value >> 16) & 255), channel((value >> 8) & 255), channel(value & 255)];
+};
+
+const AREA_COLORS: Record<AreaKind, Color> = {
+  sea: hex(0x2f6f9f),
+  water: hex(0x3d7fae),
+  forest: hex(0x3f6b3a),
+  park: hex(0x6f9a4f),
+  pitch: hex(0x5c9a52),
+  plaza: hex(0xb9b2a2),
+};
+/** Alanların boyanma sırası: sonra gelen üstte kalır. */
+const AREA_ORDER: readonly AreaKind[] = ['forest', 'park', 'pitch', 'plaza', 'water'];
+
+const ROAD_COLORS: Record<RoadKind, Color> = {
+  motorway: hex(0x36373b),
+  primary: hex(0x393a3e),
+  secondary: hex(0x3d3e42),
+  tertiary: hex(0x414246),
+  street: hex(0x45464a),
+  service: hex(0x505156),
+  pedestrian: hex(0xa39c8c),
+  path: hex(0x9a9484),
+};
+/** Yolların boyanma sırası: önemli yol üstte kalır. */
+const ROAD_ORDER: readonly RoadKind[] = ['path', 'pedestrian', 'service', 'street', 'tertiary', 'secondary', 'primary', 'motorway'];
+
+const LAND_COLOR = hex(0xa8a294);
+const SEABED_COLOR = hex(0x4a5d68);
+const PAVEMENT_COLOR = hex(0x8d8b86);
+const TUNNEL_COLOR = hex(0x1b1c1e);
+const LINE_COLOR = hex(0xd8d4c4);
+const QUAY_COLOR = hex(0x77756f);
+/** Kaldırımın yolun her iki yanından taşma payı (m). */
+const PAVEMENT_MARGIN = 1.8;
+/** Orta çizgi çizilen en dar yol (m). */
+const CENTER_LINE_MIN_WIDTH = 9;
+/** Çarpışma duvarlarının zeminden yüksekliği; araç bundan yükseğe çıkamaz. */
+const COLLIDER_HEIGHT = 6;
+/** Duvarların zeminin altına inen kısmı: yamaçta altlarında boşluk kalmaz. */
+const FOUNDATION = 1.5;
+/** Serilen katmanların araziden yüksekliği (m). Küçük tutulur; asıl ayrımı çizim sırası yapar. */
+const AREA_LIFT = 0.02;
+const PAVEMENT_LIFT = 0.035;
+const ROAD_LIFT = 0.05;
+const LINE_LIFT = 0.06;
+/** Serilen şekillerin araziyi izlemesi için en uzun kenar (m). */
+const DRAPE_STEP = HEIGHT_CELL;
+
+type Sampler = (x: number, z: number) => number;
+
+const WALL_COLORS: readonly Color[] = [0xd8cdb8, 0xcfc4b0, 0xc9b79c, 0xbfb3a4, 0xd9d2c5, 0xb8a58c, 0xc4c0b8, 0xd4bfa6, 0xa9a29a, 0xe0d8cc].map(hex);
+const ROOF_COLORS: readonly Color[] = [0x8c5a45, 0x7d4f3d, 0x6d6a66, 0x5d5b58, 0x94664f, 0x77736d].map(hex);
+
+/** Büyüyebilen üçgen tamponu. */
+class MeshBuilder {
+  private positions: number[] = [];
+  private normals: number[] = [];
+  private colors: number[] = [];
+  private indices: number[] = [];
+
+  get vertexCount(): number {
+    return this.positions.length / 3;
+  }
+
+  vertex(x: number, y: number, z: number, nx: number, ny: number, nz: number, color: Color, shade = 1): number {
+    this.positions.push(x, y, z);
+    this.normals.push(nx, ny, nz);
+    this.colors.push(color[0] * shade, color[1] * shade, color[2] * shade);
+    return this.vertexCount - 1;
+  }
+
+  /** Üçgeni, yüzü verilen yöne bakacak sarımla ekler. */
+  triangle(a: number, b: number, c: number, nx: number, ny: number, nz: number): void {
+    const p = this.positions;
+    const ux = p[b * 3]! - p[a * 3]!, uy = p[b * 3 + 1]! - p[a * 3 + 1]!, uz = p[b * 3 + 2]! - p[a * 3 + 2]!;
+    const vx = p[c * 3]! - p[a * 3]!, vy = p[c * 3 + 1]! - p[a * 3 + 1]!, vz = p[c * 3 + 2]! - p[a * 3 + 2]!;
+    const facing = (uy * vz - uz * vy) * nx + (uz * vx - ux * vz) * ny + (ux * vy - uy * vx) * nz;
+    if (facing >= 0) this.indices.push(a, b, c);
+    else this.indices.push(a, c, b);
+  }
+
+  build(): MeshData | null {
+    if (this.indices.length === 0) return null;
+    return {
+      positions: new Float32Array(this.positions),
+      normals: new Float32Array(this.normals),
+      colors: new Float32Array(this.colors),
+      indices: new Uint32Array(this.indices),
+    };
+  }
+}
+
+/** Karo koordinatlarını dünya metresine çevirir: [x0, z0, x1, z1, ...]. */
+function toWorld(coords: Coords, originX: number, originZ: number): number[] {
+  const out = new Array<number>(coords.length);
+  for (let i = 0; i < coords.length; i += 2) {
+    out[i] = originX + coords[i]! * TILE_UNIT;
+    out[i + 1] = originZ + coords[i + 1]! * TILE_UNIT;
+  }
+  return out;
+}
+
+/** Arazinin bir noktadaki yüzey normali. */
+function terrainNormal(height: Sampler, x: number, z: number): [number, number, number] {
+  const d = HEIGHT_CELL / 2;
+  const nx = height(x - d, z) - height(x + d, z);
+  const nz = height(x, z - d) - height(x, z + d);
+  const ny = 2 * d;
+  const length = Math.hypot(nx, ny, nz);
+  return [nx / length, ny / length, nz / length];
+}
+
+/** Araziye oturan bir tepe noktası ekler. */
+function draped(builder: MeshBuilder, height: Sampler, x: number, z: number, lift: number, color: Color): number {
+  const [nx, ny, nz] = terrainNormal(height, x, z);
+  return builder.vertex(x, height(x, z) + lift, z, nx, ny, nz, color);
+}
+
+/** Düz bir çokgeni sabit yükseklikte, yukarı bakan üçgenlerle doldurur. */
+function fillFlat(builder: MeshBuilder, ring: readonly number[], y: number, color: Color): void {
+  const contour: Vector2[] = [];
+  for (let i = 0; i < ring.length; i += 2) contour.push(new Vector2(ring[i]!, ring[i + 1]!));
+  const faces = ShapeUtils.triangulateShape(contour, []);
+  const base = builder.vertexCount;
+  for (const point of contour) builder.vertex(point.x, y, point.y, 0, 1, 0, color);
+  for (const face of faces) builder.triangle(base + face[0]!, base + face[1]!, base + face[2]!, 0, 1, 0);
+}
+
+/**
+ * Bir çokgeni araziye serer. Çokgen yükseklik ızgarasının hücrelerine bölünür; her parça kendi
+ * hücresinin içinde kaldığı için arazinin altına girmez ya da üstünde asılı kalmaz.
+ */
+function drapePolygon(builder: MeshBuilder, height: Sampler, ring: readonly number[], lift: number, color: Color): void {
+  const points: Point[] = [];
+  let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+  for (let i = 0; i < ring.length; i += 2) {
+    const x = ring[i]!, z = ring[i + 1]!;
+    points.push([x, z]);
+    minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+    minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
+  }
+  const firstI = Math.floor(minX / HEIGHT_CELL), lastI = Math.ceil(maxX / HEIGHT_CELL);
+  const firstJ = Math.floor(minZ / HEIGHT_CELL), lastJ = Math.ceil(maxZ / HEIGHT_CELL);
+  for (let j = firstJ; j < lastJ; j++) {
+    // Önce satıra kırpmak, her hücrede bütün çokgeni yeniden dolaşmayı önler.
+    const row = clipPolygon(points, { minX, maxX, minZ: j * HEIGHT_CELL, maxZ: (j + 1) * HEIGHT_CELL });
+    if (row.length < 3) continue;
+    for (let i = firstI; i < lastI; i++) {
+      const piece = clipPolygon(row, { minX: i * HEIGHT_CELL, maxX: (i + 1) * HEIGHT_CELL, minZ: -Infinity, maxZ: Infinity });
+      if (piece.length < 3) continue;
+      const base = builder.vertexCount;
+      for (const [x, z] of piece) draped(builder, height, x, z, lift, color);
+      if (piece.length <= 4) {
+        // Hücreye kırpılmış parça çoğu zaman dışbükeydir: yelpaze yeter.
+        for (let k = 1; k + 1 < piece.length; k++) builder.triangle(base, base + k, base + k + 1, 0, 1, 0);
+      } else {
+        const faces = ShapeUtils.triangulateShape(piece.map(([x, z]) => new Vector2(x, z)), []);
+        for (const face of faces) builder.triangle(base + face[0]!, base + face[1]!, base + face[2]!, 0, 1, 0);
+      }
+    }
+  }
+}
+
+/** Çizgiyi en çok `step` aralıklı noktalara böler. */
+function densify(line: readonly number[], step: number): number[] {
+  const out: number[] = [line[0]!, line[1]!];
+  for (let i = 2; i < line.length; i += 2) {
+    const ax = line[i - 2]!, az = line[i - 1]!, bx = line[i]!, bz = line[i + 1]!;
+    const pieces = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / step));
+    for (let k = 1; k <= pieces; k++) out.push(ax + ((bx - ax) * k) / pieces, az + ((bz - az) * k) / pieces);
+  }
+  return out;
+}
+
+/**
+ * Orta çizgi boyunca araziye oturan bir şerit döşer. Köşelerde kenarlar birleştirilir, uçlar
+ * yuvarlatılır; böylece kavşakta buluşan yollar arasında boşluk kalmaz.
+ */
+function fillRibbon(builder: MeshBuilder, height: Sampler, source: readonly number[], width: number, lift: number, color: Color, caps = true): void {
+  const line = densify(source, DRAPE_STEP);
+  const count = line.length / 2;
+  if (count < 2) return;
+  const half = width / 2;
+  // Geniş yollarda ortaya da nokta konur; şerit enine de araziyi izler.
+  const across = width > DRAPE_STEP ? 3 : 2;
+  const base = builder.vertexCount;
+  for (let i = 0; i < count; i++) {
+    const x = line[i * 2]!, z = line[i * 2 + 1]!;
+    // Önceki ve sonraki parçanın yönleri; uçlarda tek parça kullanılır.
+    let ax = 0, az = 0, bx = 0, bz = 0;
+    if (i > 0) {
+      ax = x - line[i * 2 - 2]!; az = z - line[i * 2 - 1]!;
+      const length = Math.hypot(ax, az) || 1; ax /= length; az /= length;
+    }
+    if (i < count - 1) {
+      bx = line[i * 2 + 2]! - x; bz = line[i * 2 + 3]! - z;
+      const length = Math.hypot(bx, bz) || 1; bx /= length; bz /= length;
+    }
+    if (i === 0) { ax = bx; az = bz; }
+    if (i === count - 1) { bx = ax; bz = az; }
+    // İki yönün açıortayına dik: köşede şerit genişliğini korumak için uzatılır (en çok 2 kat).
+    let nx = -(az + bz), nz = ax + bx;
+    const length = Math.hypot(nx, nz);
+    if (length < 1e-6) { nx = -az; nz = ax; } else { nx /= length; nz /= length; }
+    const cos = nx * -az + nz * ax;
+    const scale = half / Math.max(0.5, cos);
+    for (let k = 0; k < across; k++) {
+      const side = 1 - (2 * k) / (across - 1);
+      draped(builder, height, x + nx * scale * side, z + nz * scale * side, lift, color);
+    }
+    if (i > 0) {
+      for (let k = 0; k + 1 < across; k++) {
+        const a = base + (i - 1) * across + k;
+        builder.triangle(a, a + 1, a + across, 0, 1, 0);
+        builder.triangle(a + 1, a + across + 1, a + across, 0, 1, 0);
+      }
+    }
+  }
+  if (!caps) return;
+  for (const end of [0, count - 1]) {
+    const cx = line[end * 2]!, cz = line[end * 2 + 1]!;
+    const center = draped(builder, height, cx, cz, lift, color);
+    const SEGMENTS = 10;
+    const first = builder.vertexCount;
+    for (let s = 0; s < SEGMENTS; s++) {
+      const angle = (s / SEGMENTS) * Math.PI * 2;
+      draped(builder, height, cx + Math.cos(angle) * half, cz + Math.sin(angle) * half, lift, color);
+    }
+    for (let s = 0; s < SEGMENTS; s++) builder.triangle(center, first + s, first + ((s + 1) % SEGMENTS), 0, 1, 0);
+  }
+}
+
+/**
+ * Çizginin her parçasına dışa bakan dik bir duvar ekler. Kapalı halka saat yönünün tersine
+ * verilmelidir. `bottoms` ve `tops` her nokta için duvarın alt ve üst yüksekliğidir.
+ */
+function addWalls(builder: MeshBuilder, ring: readonly number[], bottoms: readonly number[], tops: readonly number[], color: Color, closed: boolean): void {
+  const count = ring.length / 2;
+  const edges = closed ? count : count - 1;
+  for (let i = 0; i < edges; i++) {
+    const j = (i + 1) % count;
+    const ax = ring[i * 2]!, az = ring[i * 2 + 1]!;
+    const bx = ring[j * 2]!, bz = ring[j * 2 + 1]!;
+    const dx = bx - ax, dz = bz - az;
+    const length = Math.hypot(dx, dz);
+    if (length < 1e-4) continue;
+    const nx = dz / length, nz = -dx / length;
+    // Alt kenar hafif koyu: zemine yakın yüzeylere ucuz bir gölge hissi verir.
+    const a0 = builder.vertex(ax, bottoms[i]!, az, nx, 0, nz, color, 0.78);
+    const b0 = builder.vertex(bx, bottoms[j]!, bz, nx, 0, nz, color, 0.78);
+    const b1 = builder.vertex(bx, tops[j]!, bz, nx, 0, nz, color);
+    const a1 = builder.vertex(ax, tops[i]!, az, nx, 0, nz, color);
+    builder.triangle(a0, b0, b1, nx, 0, nz);
+    builder.triangle(a0, b1, a1, nx, 0, nz);
+  }
+}
+
+/** Çarpışma ağına, bir çizginin her parçası için dik bir dörtgen ekler. */
+function addColliderWalls(vertices: number[], indices: number[], line: readonly number[], bottoms: readonly number[], tops: readonly number[], closed: boolean): void {
+  const count = line.length / 2;
+  const edges = closed ? count : count - 1;
+  for (let i = 0; i < edges; i++) {
+    const j = (i + 1) % count;
+    const base = vertices.length / 3;
+    vertices.push(
+      line[i * 2]!, bottoms[i]!, line[i * 2 + 1]!,
+      line[j * 2]!, bottoms[j]!, line[j * 2 + 1]!,
+      line[j * 2]!, tops[j]!, line[j * 2 + 1]!,
+      line[i * 2]!, tops[i]!, line[i * 2 + 1]!,
+    );
+    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+}
+
+/** Karonun arazi yüzeyi: her hücre iki üçgen. Deniz tabanı koyu renklidir. */
+function buildTerrain(builder: MeshBuilder, height: Sampler, originX: number, originZ: number): void {
+  const nodes = HEIGHT_CELLS + 1;
+  for (let j = 0; j < nodes; j++) {
+    for (let i = 0; i < nodes; i++) {
+      const x = originX + i * HEIGHT_CELL;
+      const z = originZ + j * HEIGHT_CELL;
+      draped(builder, height, x, z, 0, height(x, z) < 0 ? SEABED_COLOR : LAND_COLOR);
+    }
+  }
+  for (let j = 0; j < HEIGHT_CELLS; j++) {
+    for (let i = 0; i < HEIGHT_CELLS; i++) {
+      const a = j * nodes + i;
+      builder.triangle(a, a + nodes, a + 1, 0, 1, 0);
+      builder.triangle(a + 1, a + nodes, a + nodes + 1, 0, 1, 0);
+    }
+  }
+}
+
+/**
+ * Bir karonun verisinden çizim ve çarpışma geometrisini üretir.
+ * Arazi yükseklik ızgarasından kurulur; alanlar, kaldırımlar ve yollar araziye serilir. Serilen
+ * katmanlar çizimde derinlik yazmadan sırayla boyanır, bu yüzden üst üste binince titreşmez.
+ */
+export function buildTileGeometry(tile: Tile, key: string): TileGeometry {
+  const originX = tile.x * TILE_SIZE;
+  const originZ = tile.z * TILE_SIZE;
+  const height = heightSampler(tile.x, tile.z, decodeHeights(tile.h));
+
+  const terrain = new MeshBuilder();
+  buildTerrain(terrain, height, originX, originZ);
+
+  // Fizik motoru yükseklikleri sütun sütun bekler: dizin = sütun (x) · (hücre + 1) + satır (z).
+  const nodes = HEIGHT_CELLS + 1;
+  const colliderHeights = new Float32Array(nodes * nodes);
+  for (let i = 0; i < nodes; i++) {
+    for (let j = 0; j < nodes; j++) {
+      colliderHeights[i * nodes + j] = height(originX + i * HEIGHT_CELL, originZ + j * HEIGHT_CELL);
+    }
+  }
+
+  const sea = new MeshBuilder();
+  const areas = new MeshBuilder();
+  for (const area of tile.areas) {
+    if (area.k === 'sea') fillFlat(sea, toWorld(area.p, originX, originZ), 0, AREA_COLORS.sea);
+  }
+  for (const kind of AREA_ORDER) {
+    for (const area of tile.areas) {
+      if (area.k === kind) drapePolygon(areas, height, toWorld(area.p, originX, originZ), AREA_LIFT, AREA_COLORS[kind]);
+    }
+  }
+
+  const roadLines = tile.roads.map((road) => ({ road, line: toWorld(road.p, originX, originZ) }));
+  const pavements = new MeshBuilder();
+  for (const { road, line } of roadLines) {
+    const drivable = road.k !== 'pedestrian' && road.k !== 'path' && road.k !== 'motorway' && road.k !== 'service';
+    if (drivable && !road.t) fillRibbon(pavements, height, line, road.w + PAVEMENT_MARGIN * 2, PAVEMENT_LIFT, PAVEMENT_COLOR);
+  }
+
+  const roads = new MeshBuilder();
+  for (const kind of ROAD_ORDER) {
+    for (const { road, line } of roadLines) {
+      if (road.k === kind) fillRibbon(roads, height, line, road.w, ROAD_LIFT, road.t ? TUNNEL_COLOR : ROAD_COLORS[kind]);
+    }
+  }
+  for (const { road, line } of roadLines) {
+    const marked = road.k === 'primary' || road.k === 'secondary' || road.k === 'tertiary' || road.k === 'motorway';
+    if (marked && road.w >= CENTER_LINE_MIN_WIDTH) fillRibbon(roads, height, line, 0.18, LINE_LIFT, LINE_COLOR, false);
+  }
+
+  const buildings = new MeshBuilder();
+  const colliderVertices: number[] = [];
+  const colliderIndices: number[] = [];
+  for (const building of tile.buildings) {
+    const ring = toWorld(building.p, originX, originZ);
+    const count = ring.length / 2;
+    let low = Infinity, high = -Infinity;
+    for (let i = 0; i < count; i++) {
+      const ground = height(ring[i * 2]!, ring[i * 2 + 1]!);
+      low = Math.min(low, ground);
+      high = Math.max(high, ground);
+    }
+    // Yamaçtaki bina, en alçak köşesinin altından başlar; çatısı düzdür.
+    const top = Math.max((low + high) / 2 + building.h, high + 2.5);
+    const wall = WALL_COLORS[building.s % WALL_COLORS.length]!;
+    const roof = ROOF_COLORS[Math.floor(building.s / 10) % ROOF_COLORS.length]!;
+    const bottoms = new Array<number>(count).fill(low - FOUNDATION);
+    addWalls(buildings, ring, bottoms, new Array<number>(count).fill(top), wall, true);
+    fillFlat(buildings, ring, top, roof);
+    addColliderWalls(colliderVertices, colliderIndices, ring, bottoms, new Array<number>(count).fill(Math.min(top, high + COLLIDER_HEIGHT)), true);
+  }
+  for (const barrier of tile.barriers) {
+    const line = densify(toWorld(barrier.p, originX, originZ), DRAPE_STEP);
+    const grounds: number[] = [];
+    // Rıhtım duvarı deniz tabanına değil, kıyı yüksekliğine göre durur.
+    for (let i = 0; i < line.length; i += 2) grounds.push(Math.max(0, height(line[i]!, line[i + 1]!)));
+    const bottoms = grounds.map((ground) => ground - FOUNDATION - 1);
+    const tops = grounds.map((ground) => ground + barrier.h);
+    // Görünür duvar: iki yüzü de çizilsin diye çizgi iki yönde eklenir.
+    addWalls(buildings, line, bottoms, tops, QUAY_COLOR, false);
+    const reversed: number[] = [];
+    for (let i = line.length - 2; i >= 0; i -= 2) reversed.push(line[i]!, line[i + 1]!);
+    addWalls(buildings, reversed, [...bottoms].reverse(), [...tops].reverse(), QUAY_COLOR, false);
+    addColliderWalls(colliderVertices, colliderIndices, line, bottoms, grounds.map((ground) => ground + Math.max(barrier.h, 1.5)), false);
+  }
+
+  return {
+    key,
+    centerX: originX + TILE_SIZE / 2,
+    centerZ: originZ + TILE_SIZE / 2,
+    terrain: terrain.build()!,
+    terrainCollider: { cells: HEIGHT_CELLS, heights: colliderHeights },
+    sea: sea.build(),
+    areas: areas.build(),
+    pavements: pavements.build(),
+    roads: roads.build(),
+    buildings: buildings.build(),
+    collider: colliderIndices.length
+      ? { vertices: new Float32Array(colliderVertices), indices: new Uint32Array(colliderIndices) }
+      : null,
+  };
+}
+
+/** Bir karo geometrisindeki, iş parçacıkları arasında kopyalanmadan taşınabilen tamponlar. */
+export function transferables(geometry: TileGeometry): ArrayBuffer[] {
+  const buffers: ArrayBuffer[] = [geometry.terrainCollider.heights.buffer as ArrayBuffer];
+  for (const mesh of [geometry.terrain, geometry.sea, geometry.areas, geometry.pavements, geometry.roads, geometry.buildings]) {
+    if (mesh) buffers.push(mesh.positions.buffer as ArrayBuffer, mesh.normals.buffer as ArrayBuffer, mesh.colors.buffer as ArrayBuffer, mesh.indices.buffer as ArrayBuffer);
+  }
+  if (geometry.collider) buffers.push(geometry.collider.vertices.buffer as ArrayBuffer, geometry.collider.indices.buffer as ArrayBuffer);
+  return buffers;
+}

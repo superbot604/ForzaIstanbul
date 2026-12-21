@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import {
   BUMPS, CIRCUIT_POINTS, CIRCUIT_WIDTH, GROUND_HALF_SIZE, PROPS, SKIDPAD, STATIC_BOXES,
 } from './trackLayout';
+import { createEnvironment } from './environment';
 import { BUMP_ROTATION } from './trackPhysics';
 
 export interface TrackVisual {
@@ -67,22 +68,7 @@ function ribbon(curve: THREE.Curve<THREE.Vector3>, width: number, offset: number
 /** Faz 1 test pisti: düz alan, boyalı parkur, rampalar, tümsekler, koniler ve sandıklar. */
 export function createTrackVisual(): TrackVisual {
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x9fc4e8);
-  scene.fog = new THREE.Fog(0x9fc4e8, 150, 750);
-
-  scene.add(new THREE.HemisphereLight(0xcfe4ff, 0x5a5346, 1.1));
-
-  const sunOffset = new THREE.Vector3(30, 45, 20);
-  const sun = new THREE.DirectionalLight(0xfff2dd, 3);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.camera.near = 1;
-  sun.shadow.camera.far = 150;
-  sun.shadow.camera.left = sun.shadow.camera.bottom = -28;
-  sun.shadow.camera.right = sun.shadow.camera.top = 28;
-  sun.shadow.bias = -0.0005;
-  sun.position.copy(sunOffset);
-  scene.add(sun, sun.target);
+  const environment = createEnvironment(scene, { shadowRange: 28, fogNear: 150, fogFar: 750 });
 
   const size = GROUND_HALF_SIZE * 2;
   const ground = new THREE.Mesh(
@@ -159,9 +145,6 @@ export function createTrackVisual(): TrackVisual {
   return {
     scene,
     props,
-    followSun(target) {
-      sun.target.position.copy(target);
-      sun.position.copy(target).add(sunOffset);
-    },
+    followSun: environment.followSun,
   };
 }

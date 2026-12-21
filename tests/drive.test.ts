@@ -46,11 +46,22 @@ describe('sürüş komutları', () => {
     expect(command.brakeFront).toBe(T.engineBrake);
   });
 
-  it('el freni arka tekerlekleri kilitler ve tutuşu düşürür', () => {
-    const command = computeDrive({ ...NEUTRAL_INPUT, handbrake: true }, 20, T);
-    expect(command.brakeRear).toBeGreaterThan(command.brakeFront + T.handbrakeForce - 1);
-    expect(command.rearFrictionSlip).toBe(T.frictionSlipHandbrake);
-    expect(computeDrive(NEUTRAL_INPUT, 20, T).rearFrictionSlip).toBe(T.frictionSlipRear);
+  it('el freni arka tekerlekleri kilitler ve arka aksa itişi keser', () => {
+    const command = computeDrive({ ...NEUTRAL_INPUT, handbrake: true, throttle: 1 }, 20, T);
+    expect(command.handbrake).toBe(true);
+    expect(command.brakeRear).toBeGreaterThanOrEqual(T.handbrakeForce);
+    expect(command.brakeFront).toBe(0);
+    expect(command.engineRear).toBe(0);
+    expect(command.engineFront).toBeGreaterThan(0);
+    expect(computeDrive(NEUTRAL_INPUT, 20, T).handbrake).toBe(false);
+  });
+
+  it('el freni yüksek hızda direksiyon açısını genişletir ama düşük hız sınırını aşmaz', () => {
+    const steer = (speed: number, handbrake: boolean) =>
+      computeDrive({ ...NEUTRAL_INPUT, steer: 1, handbrake }, speed, T).steerTarget;
+    expect(steer(40, true)).toBeGreaterThan(steer(40, false) * 1.2);
+    expect(steer(0, true)).toBeCloseTo(T.steerAngleLow);
+    expect(steer(40, true)).toBeLessThanOrEqual(T.steerAngleLow);
   });
 
   it('direksiyon sınırlı hızla döner ve hedefi aşmaz', () => {

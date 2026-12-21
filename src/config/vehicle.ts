@@ -29,8 +29,16 @@ export interface VehicleTuning {
   /** Lastik tutuşu: ileri-geri yönde kayma sınırı (süspansiyon yüküyle çarpılır). */
   frictionSlipFront: number;
   frictionSlipRear: number;
-  /** El freni çekiliyken arka lastik tutuşu. */
+  /** El freni çekiliyken arka lastiğin ileri-geri tutuşu: düz gidişte ne kadar sert durdurduğunu belirler. */
   frictionSlipHandbrake: number;
+  /** El freni çekiliyken arka lastiğin yanal tutuşu (0..1). Küçük değer arkayı daha kolay savurur. */
+  handbrakeSideGrip: number;
+  /** El freni çekiliyken direksiyon açısı sınırının çarpanı: yüksek hızda dönüşe girişi keskinleştirir. */
+  handbrakeSteerBoost: number;
+  /** El freni ve direksiyon birlikteyken aracı dönüşe iten ek dönme ivmesi (rad/s²). */
+  handbrakeYawAssist: number;
+  /** El freni bırakıldıktan sonra arka tutuşun geri gelme süresi (s). */
+  handbrakeRecovery: number;
   /** Yanal tutuş sertliği (0..1). */
   sideFrictionStiffness: number;
   /** Tekerleklere verilen en büyük itiş kuvveti (N). */
@@ -81,7 +89,11 @@ export const DEFAULT_TUNING: VehicleTuning = {
   suspensionMaxForce: 60000,
   frictionSlipFront: 1.6,
   frictionSlipRear: 1.5,
-  frictionSlipHandbrake: 0.7,
+  frictionSlipHandbrake: 1.2,
+  handbrakeSideGrip: 0.3,
+  handbrakeSteerBoost: 1.8,
+  handbrakeYawAssist: 4,
+  handbrakeRecovery: 0.35,
   sideFrictionStiffness: 1,
   engineForce: 9500,
   rearDriveShare: 0.7,
@@ -90,7 +102,7 @@ export const DEFAULT_TUNING: VehicleTuning = {
   reverseTopSpeed: 14,
   brakeForce: 120,
   brakeFrontShare: 0.62,
-  handbrakeForce: 140,
+  handbrakeForce: 400,
   engineBrake: 4,
   steerAngleLow: 0.58,
   steerAngleHigh: 0.1,

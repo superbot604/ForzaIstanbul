@@ -35,14 +35,22 @@ const DEFAULTS: ChaseCameraOptions = {
   speedForMaxFov: 65,
 };
 
+/** Kuşbakışı görünüm: sokak düzenini ve karoların yüklenmesini görmek için. */
+export const OVERVIEW_CAMERA: Partial<ChaseCameraOptions> = { distance: 70, height: 85, lookHeight: 0, speedFov: 0 };
+
 const forward = new THREE.Vector3();
 
 /** Aracı arkadan izleyen kamera. Yalnızca aracın yönünü izler; zıplamada yalpalamaz. */
 export class ChaseCamera {
-  private readonly options: ChaseCameraOptions;
+  private options: ChaseCameraOptions;
   private yaw: number | null = null;
 
   constructor(readonly camera: THREE.PerspectiveCamera, options: Partial<ChaseCameraOptions> = {}) {
+    this.options = { ...DEFAULTS, ...options };
+  }
+
+  /** Kamera ayarlarını değiştirir; verilmeyenler varsayılana döner. */
+  configure(options: Partial<ChaseCameraOptions> = {}): void {
     this.options = { ...DEFAULTS, ...options };
   }
 
@@ -63,7 +71,7 @@ export class ChaseCamera {
     const distance = o.distance + pull * 1.2;
     this.camera.position.set(
       position.x - Math.sin(this.yaw) * distance,
-      Math.max(0.6, position.y + o.height),
+      position.y + o.height,
       position.z - Math.cos(this.yaw) * distance,
     );
     this.camera.lookAt(position.x, position.y + o.lookHeight, position.z);
