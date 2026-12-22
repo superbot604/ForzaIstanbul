@@ -2,6 +2,8 @@ import { DEFAULT_TUNING, type VehicleTuning } from '../config/vehicle';
 import type { DriveInput } from '../input/input';
 import { RAPIER } from '../physics/world';
 import { computeDrive, stepSteering } from './drive';
+import { Drivetrain, type DrivetrainState } from './drivetrain';
+import { tireForce } from './tire';
 
 export interface Pose {
   position: { x: number; y: number; z: number };
@@ -11,7 +13,13 @@ export interface Pose {
 /** Tekerlek sırası: ön sol, ön sağ, arka sol, arka sağ. */
 export const WHEEL_COUNT = 4;
 const FRONT = [0, 1] as const;
-const REAR = [2, 3] as const;
+
+type Vec3 = { x: number; y: number; z: number };
+const GRAVITY = -9.81;
+/** Tutunma kuvvetinin, temas noktasının hızını bir adımda ne kadar sıfırladığı (1 tümü). */
+const HOLD_GAIN = 0.8;
+/** Patinajda tekerleğin yol hızına eklenen dönüş hızı (m/s, tam patinajda). */
+const SPIN_SPEED = 9;
 
 export interface WheelState {
   /** Tekerlek merkezinin gövde yerel konumu (m). */
@@ -23,6 +31,23 @@ export interface WheelState {
   /** Aks çevresindeki dönüş (rad). */
   spin: number;
   grounded: boolean;
+  /** Lastiğin kayması, 0..1. */
+  slide: number;
+}
+
+/** Motorun o anki durumu; ses ve göstergeler buradan okur. */
+export interface EngineState {
+  /** Devir (devir/dk). */
+  rpm: number;
+  idleRpm: number;
+  redlineRpm: number;
+  /** Vites: 1'den başlar, geri viteste -1. */
+  gear: number;
+  /** Motora giden gaz, 0..1; vites değişirken kesilir. */
+  throttle: number;
+  shifting: boolean;
+  /** Devir kesici devrede mi. */
+  limiter: boolean;
 }
 
 /**
@@ -34,8 +59,12 @@ export class Vehicle {
   readonly tuning: VehicleTuning;
   private readonly controller: RAPIER.DynamicRayCastVehicleController;
   private steering = 0;
-  /** El freninin arka tutuşa etkisi: 1 çekili, 0 tümüyle bırakılmış. Bırakınca yavaşça söner. */
-  private handbrakeGrip = 0;
+  private readonly drivetrain: Drivetrain;
+  private engineState: DrivetrainState;
+  private engineThrottle = 0;
+  /** Çekiş tekerleklerinin son adımdaki patinajı; devri yükseltir. */
+  private driveSpin = 0;
+  private readonly wheelSpeed = [0, 0, 0, 0];
   private readonly wheels: WheelState[] = [];
   /** Gövdenin dikey eksen çevresindeki eylemsizliği (kg·m²). */
   private readonly yawInertia: number;
@@ -48,6 +77,8 @@ export class Vehicle {
     // Ayarlar kopyalanır: garajdaki parçalar bu aracın ayarını değiştirir, ortak varsayılanı değil.
     this.tuning = { ...tuning };
     const t = this.tuning;
+    this.drivetrain = new Drivetrain(t);
+    this.engineState = { rpm: t.idleRpm, gear: 1, shifting: false, force: 0 };
     const half = t.chassisHalfExtents;
 
     // Kütle ve eylemsizlik elle verilir: ağırlık merkezini alçaltmak devrilmeyi azaltır.
@@ -102,8 +133,10 @@ export class Vehicle {
       this.controller.setWheelSuspensionRelaxation(i, t.suspensionRelaxation);
       this.controller.setWheelMaxSuspensionTravel(i, t.suspensionTravel);
       this.controller.setWheelMaxSuspensionForce(i, t.suspensionMaxForce);
-      this.controller.setWheelSideFrictionStiffness(i, t.sideFrictionStiffness);
-      this.controller.setWheelFrictionSlip(i, i < 2 ? t.frictionSlipFront : t.frictionSlipRear);
+      // Motorun kendi lastik sürtünmesi kapalıdır: yalnızca süspansiyonu çalışır, lastik kuvvetini
+      // `tire.ts` hesaplar.
+      this.controller.setWheelSideFrictionStiffness(i, 0);
+      this.controller.setWheelFrictionSlip(i, 0);
       this.wheels.push({
         x: mount.x,
         y: t.suspensionMountY - t.suspensionRestLength,
@@ -111,6 +144,7 @@ export class Vehicle {
         steering: 0,
         spin: 0,
         grounded: false,
+        slide: 0,
       });
     });
   }
@@ -118,77 +152,188 @@ export class Vehicle {
   /** Yeni ayarları uygular (garajdan parça alınınca). Gövde ölçüleri ve süspansiyon değişmez. */
   retune(tuning: VehicleTuning): void {
     Object.assign(this.tuning, tuning);
-    for (const i of FRONT) this.controller.setWheelFrictionSlip(i, this.tuning.frictionSlipFront);
   }
 
   /** Sabit adımda, `world.step()` çağrısından önce çağrılır. */
   update(input: DriveInput, dt: number): void {
     const t = this.tuning;
-    const speed = this.forwardSpeed();
-    const command = computeDrive(input, speed, t);
-    this.steering = stepSteering(this.steering, command.steerTarget, dt, t);
+    const forward = this.localAxis(0, 0, 1);
+    const left = this.localAxis(1, 0, 0);
+    const up = this.localAxis(0, 1, 0);
+    const v = this.body.linvel();
+    const w = this.body.angvel();
+    const speed = v.x * forward.x + v.y * forward.y + v.z * forward.z;
+    const sideways = -(v.x * left.x + v.y * left.y + v.z * left.z);
+    // Arka aksın kayma açısı (artı = arka sağa kayıyor): karşı direksiyon yardımı bunu izler.
+    const rearSideways = sideways - (w.x * up.x + w.y * up.y + w.z * up.z) * t.axleRearZ;
+    const slipAngle = Math.abs(speed) > 2 ? Math.atan2(rearSideways, Math.abs(speed)) : 0;
+    const command = computeDrive(input, speed, t, slipAngle);
+    this.steering = stepSteering(this.steering, command.steerTarget, dt, t, speed);
 
-    // El freni anında tutuşu düşürür; bırakınca tutuş kısa sürede geri gelir, böylece kısa bir
-    // dokunuş da arkayı savurmaya yeter.
-    this.handbrakeGrip = command.handbrake ? 1 : Math.max(0, this.handbrakeGrip - dt / t.handbrakeRecovery);
-    const mix = (from: number, to: number) => from + (to - from) * this.handbrakeGrip;
-    const rearSlip = mix(t.frictionSlipRear, t.frictionSlipHandbrake);
-    const rearSideGrip = mix(t.sideFrictionStiffness, t.handbrakeSideGrip);
+    const grounded = this.grounded();
+    this.engineState = this.drivetrain.update(dt, command.throttle, command.reverse, speed, this.driveSpin, grounded);
+    this.engineThrottle = this.engineState.shifting ? 0 : command.throttle;
 
+    this.body.resetForces(false);
+    this.body.resetTorques(false);
     for (const i of FRONT) {
       // Motorun artı açısı sola çevirir; girdi "artı = sağ" olduğu için işaret çevrilir.
       this.controller.setWheelSteering(i, -this.steering);
-      this.controller.setWheelEngineForce(i, command.engineFront);
-      this.controller.setWheelBrake(i, command.brakeFront);
     }
-    for (const i of REAR) {
-      this.controller.setWheelEngineForce(i, command.engineRear);
-      this.controller.setWheelBrake(i, command.brakeRear);
-      this.controller.setWheelFrictionSlip(i, rearSlip);
-      this.controller.setWheelSideFrictionStiffness(i, rearSideGrip);
-    }
-
-    this.applyAero();
-    this.applyHandbrakeAssist(input, speed);
     // Koniler gibi hareketli nesneler tekerlek için zemin sayılmaz; onlara gövde çarpar.
     this.controller.updateVehicle(dt, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC);
 
+    // Direksiyonlu ön tekerleklerin yönü (gövde düzleminde).
+    const sin = Math.sin(this.steering);
+    const cos = Math.cos(this.steering);
+    const steered = {
+      x: forward.x * cos - left.x * sin,
+      y: forward.y * cos - left.y * sin,
+      z: forward.z * cos - left.z * sin,
+    };
+    const com = this.body.worldCom();
+    const share = t.mass / WHEEL_COUNT;
+    const brakeTotal = command.brake * t.brakeForce;
+    let spin = 0;
+
     for (let i = 0; i < WHEEL_COUNT; i++) {
       const wheel = this.wheels[i]!;
+      const front = i < 2;
       const length = this.controller.wheelSuspensionLength(i) ?? t.suspensionRestLength;
       wheel.y = t.suspensionMountY - length;
-      wheel.steering = this.controller.wheelSteering(i) ?? 0;
-      wheel.spin = this.controller.wheelRotation(i) ?? 0;
+      wheel.steering = front ? -this.steering : 0;
       wheel.grounded = this.controller.wheelIsInContact(i);
+      wheel.slide = 0;
+      const locked = !front && command.handbrake;
+
+      let rolling = this.wheelSpeed[i]!;
+      const point = wheel.grounded ? this.controller.wheelContactPoint(i) : null;
+      const normal = wheel.grounded ? this.controller.wheelContactNormal(i) : null;
+      if (point && normal) {
+        // Temas düzleminde tekerleğin ileri ve yan yönü.
+        const heading = front ? steered : forward;
+        const along = heading.x * normal.x + heading.y * normal.y + heading.z * normal.z;
+        let fx = heading.x - normal.x * along;
+        let fy = heading.y - normal.y * along;
+        let fz = heading.z - normal.z * along;
+        const size = Math.hypot(fx, fy, fz) || 1;
+        fx /= size;
+        fy /= size;
+        fz /= size;
+        // Yan yön (sol): normal × ileri.
+        const sx = normal.y * fz - normal.z * fy;
+        const sy = normal.z * fx - normal.x * fz;
+        const sz = normal.x * fy - normal.y * fx;
+
+        // Temas noktasının hızı.
+        const rx = point.x - com.x;
+        const ry = point.y - com.y;
+        const rz = point.z - com.z;
+        const px = v.x + (w.y * rz - w.z * ry);
+        const py = v.y + (w.z * rx - w.x * rz);
+        const pz = v.z + (w.x * ry - w.y * rx);
+        const vLong = px * fx + py * fy + pz * fz;
+        const vLat = px * sx + py * sy + pz * sz;
+
+        const axleShare = front ? 1 - t.rearDriveShare : t.rearDriveShare;
+        const brakeShare = front ? t.brakeFrontShare : 1 - t.brakeFrontShare;
+        const tire = tireForce(
+          {
+            vLong,
+            vLat,
+            load: this.controller.wheelSuspensionForce(i) ?? 0,
+            grip: front ? t.gripFront : t.gripRear,
+            drive: locked ? 0 : (this.engineState.force * axleShare) / 2,
+            brake: (brakeTotal * brakeShare) / 2 + t.rollingResistance / WHEEL_COUNT,
+            locked,
+            // Bu adımda temas noktasını durduracak kuvvet; yerçekiminin yokuş aşağı payını da karşılar.
+            holdLong: -share * ((HOLD_GAIN * vLong) / dt + GRAVITY * fy),
+            holdLat: -share * ((HOLD_GAIN * vLat) / dt + GRAVITY * sy),
+          },
+          t,
+        );
+        this.body.addForceAtPoint(
+          {
+            x: fx * tire.fLong + sx * tire.fLat,
+            y: fy * tire.fLong + sy * tire.fLat,
+            z: fz * tire.fLong + sz * tire.fLat,
+          },
+          point,
+          true,
+        );
+        wheel.slide = tire.slide;
+        if (!front) spin = Math.max(spin, tire.spin);
+        rolling = locked ? 0 : (vLong + Math.max(0, tire.spin) * SPIN_SPEED * Math.sign(this.engineState.force)) / t.wheelRadius;
+      }
+      // Tekerleğin görünen dönüşü: yerde yol hızını izler, havada yavaşça durur.
+      const blend = point ? 1 - Math.exp(-30 * dt) : 1 - Math.exp(-0.5 * dt);
+      this.wheelSpeed[i] = rolling = this.wheelSpeed[i]! + ((point ? rolling : 0) - this.wheelSpeed[i]!) * blend;
+      wheel.spin += rolling * dt;
     }
+    this.driveSpin = spin;
+
+    this.applyAero(v, up, grounded);
+    this.applyHandbrakeAssist(input, speed, up, grounded);
+    if (grounded && !command.handbrake) this.applyYawStability(v, w, up);
   }
 
-  /** Hava direnci ve yere basma kuvveti. Her adımda yeniden hesaplanır. */
-  private applyAero(): void {
+  /** Tutuşun taşıyabileceğinden hızlı dönüşü sönümler. */
+  private applyYawStability(v: Vec3, w: Vec3, up: Vec3): void {
     const t = this.tuning;
-    const v = this.body.linvel();
+    const speed = Math.hypot(v.x, v.z);
+    if (speed < 8) return;
+    const rate = w.x * up.x + w.y * up.y + w.z * up.z;
+    // Yanal ivme sınırı: lastik tutuşu ve yere basma kuvveti.
+    const limit = (t.gripRear * (9.81 + (t.downforceCoefficient * speed * speed) / t.mass)) / speed;
+    const excess = Math.abs(rate) - limit;
+    if (excess <= 0) return;
+    const torque = -Math.sign(rate) * excess * t.yawStability * this.yawInertia;
+    this.body.addTorque({ x: up.x * torque, y: up.y * torque, z: up.z * torque }, true);
+  }
+
+  /** Hava direnci ve yere basma kuvveti. */
+  private applyAero(v: Vec3, up: Vec3, grounded: boolean): void {
+    const t = this.tuning;
     const speed = Math.hypot(v.x, v.y, v.z);
-    this.body.resetForces(false);
     if (speed < 0.01) return;
     const drag = -t.dragCoefficient * speed;
-    const down = this.grounded() ? -t.downforceCoefficient * speed * speed : 0;
-    const up = this.localAxis(0, 1, 0);
+    const down = grounded ? -t.downforceCoefficient * speed * speed : 0;
     this.body.addForce({ x: v.x * drag + up.x * down, y: v.y * drag + up.y * down, z: v.z * drag + up.z * down }, true);
   }
 
   /**
-   * El freni çekili ve direksiyon çevriliyken aracı dönüşün içine iter. Lastik fiziği tek başına
-   * ağır kalıyor; bu yardım el freni dönüşünü çabuk ve öngörülebilir yapar.
+   * El freni çekili ve direksiyon çevriliyken aracı dönüşün içine hafifçe iter: klavyede dönüşe
+   * giriş çabuk ve öngörülebilir olur. Asıl kayma kilitlenen arka lastiklerden gelir.
    */
-  private applyHandbrakeAssist(input: DriveInput, forwardSpeed: number): void {
-    this.body.resetTorques(false);
-    if (!input.handbrake || input.steer === 0 || !this.grounded()) return;
+  private applyHandbrakeAssist(input: DriveInput, forwardSpeed: number, up: Vec3, grounded: boolean): void {
+    if (!input.handbrake || input.steer === 0 || !grounded) return;
     // Dururken etkisizdir; 30 km/sa civarında tam güce ulaşır. Geri giderken yön tersine döner.
     const strength = Math.min(1, Math.abs(forwardSpeed) / 8) * Math.sign(forwardSpeed);
     // Sağa direksiyon (artı), yukarı eksen çevresinde eksi dönüş demektir.
     const torque = -input.steer * strength * this.tuning.handbrakeYawAssist * this.yawInertia;
-    const up = this.localAxis(0, 1, 0);
     this.body.addTorque({ x: up.x * torque, y: up.y * torque, z: up.z * torque }, true);
+  }
+
+  /** Motorun durumu: devir, vites, gaz. */
+  engine(): EngineState {
+    const t = this.tuning;
+    const state = this.engineState;
+    return {
+      rpm: state.rpm * t.redlineRpm,
+      idleRpm: t.idleRpm * t.redlineRpm,
+      redlineRpm: t.redlineRpm,
+      gear: state.gear,
+      throttle: this.engineThrottle,
+      shifting: state.shifting,
+      limiter: this.engineThrottle > 0 && state.rpm > 0.985,
+    };
+  }
+
+  /** Lastik kayması, 0..1: dört tekerleğin en çok kayanı (yanal kayma, patinaj, kilitli tekerlek). */
+  slip(): number {
+    let most = 0;
+    for (const wheel of this.wheels) if (wheel.grounded) most = Math.max(most, wheel.slide);
+    return most;
   }
 
   private localAxis(x: number, y: number, z: number): { x: number; y: number; z: number } {
@@ -242,7 +387,8 @@ export class Vehicle {
     this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
     this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     this.steering = 0;
-    this.handbrakeGrip = 0;
+    this.drivetrain.reset();
+    this.wheelSpeed.fill(0);
   }
 
   /** Aracın baktığı yön (rad, +Z'den +X'e doğru). */
