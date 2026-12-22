@@ -61,7 +61,10 @@ function toGeometry(data: MeshData): THREE.BufferGeometry {
  * Gerçek İstanbul verisinden derlenmiş şehir. Araç ilerledikçe çevredeki karolar bir işçi iş
  * parçacığında hazırlanıp sahneye eklenir, geride kalanlar bellekten atılır.
  */
-export async function createCityWorld(physics: RAPIER.World): Promise<GameWorld> {
+/** Açılışta yüklemenin neresinde olunduğunu bildirir: iş (`textures`, `tiles`) ve biten/toplam parça. */
+export type CityLoadProgress = (stage: 'textures' | 'tiles', done: number, total: number) => void;
+
+export async function createCityWorld(physics: RAPIER.World, onProgress?: CityLoadProgress): Promise<GameWorld> {
   const mapUrl = new URL('map/', document.baseURI);
   const response = await fetch(new URL('manifest.json', mapUrl));
   if (!response.ok) throw new Error(`Harita bulunamadı (${response.status}).`);
@@ -73,7 +76,9 @@ export async function createCityWorld(physics: RAPIER.World): Promise<GameWorld>
 
   // İki malzeme takımı: ayrıntılı (pencere deseni, zemin dokusu) ve yalın. Kalite ayarı seçer.
   // Kalite ayarına göre malzeme takımı; aynı seçenekler aynı takımı paylaşır.
-  const textures = await loadSurfaceTextures(new URL('assets/textures/', document.baseURI), 8);
+  const textures = await loadSurfaceTextures(new URL('assets/textures/', document.baseURI), 8, (done, total) =>
+    onProgress?.('textures', done, total),
+  );
   const materialSets = new Map<string, CityMaterials>();
   const materialsFor = (quality: Quality): CityMaterials => {
     const { surfaceDetail, water } = QUALITY[quality];
@@ -219,6 +224,7 @@ export async function createCityWorld(physics: RAPIER.World): Promise<GameWorld>
     const wait = () => {
       stream(spawn.x, spawn.z, { x: 0, z: 0 });
       while (finished.length) attach(finished.shift()!);
+      onProgress?.('tiles', nearby.filter((key) => loaded.has(key)).length, nearby.length);
       if (nearby.every((key) => loaded.has(key)) || failed > 0) resolve();
       else setTimeout(wait, 16);
     };
