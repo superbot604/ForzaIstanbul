@@ -139,6 +139,13 @@ Sütunun altındaki halkaya girip **Enter** (oyun kolunda X) ile etkinlik başla
 - Etkinlikler `tools/build-map.mjs` içindeki `EVENTS` listesinde durak noktalarıyla tanımlanır; rota,
   kapılar ve hedef süreler harita derlenirken yol ağından üretilir (`public/map/events.json`).
 - `?event=sahil` oyunu o etkinliğin başlangıcında açar (deneme için).
+- **Trafik:** serbest dolaşımda yollarda sivil araçlar dolaşır (binek, küçük binek, minibüs, kamyonet; aralarında
+  sarı taksiler). Sağ şeritten gider, virajda ve kavşakta yavaşlar, önündeki araca ve oyuncuya göre fren yapar,
+  kavşakta bir yola döner, dar sokakta karşıdan gelene kenara çekilir. Araçlar bir havuzdan alınır: oyuncunun
+  uzağında doğar, uzaklaşınca havuza döner; sayıları kalite ayarına bağlıdır (Düşük 8, Orta 14, Yüksek 18).
+  Hızla çarpılan araç savrulur ve bir süre yolda kazalı kalır. Etkinlik sırasında yollar boşalır. Araçların
+  gittiği ağ harita derlenirken yol ağından üretilir (`public/map/traffic.json`); mantık `src/game/traffic.ts`
+  içindedir. `?traffic=sayı` araç sayısını sabitler, `?traffic=0` trafiği kapatır (deneme için).
 - **Ses:** motor, lastik çığlığı, yol uğultusu, rüzgâr ve çarpma sesleri gerçek kayıtlardan çalınır (hepsi
   CC0, `ASSETS.md`). Motor sesi devre göre kayıtlar arasında geçiş yapar; gaza basınca gazlı, bırakınca gazsız
   kayıt duyulur. Yarışta rakiplerin motoru uzaklığına ve yönüne göre duyulur. Ses ilk tuşa basınca yüklenir
@@ -155,7 +162,7 @@ Sütunun altındaki halkaya girip **Enter** (oyun kolunda X) ile etkinlik başla
 | 2. Harita hattı | Gerçek İstanbul'da sürmek | Pilot bölge 50 ms'yi aşan takılma olmadan sürülüyor | Tamamlandı (gerçek tarayıcıda en uzun kare 25 ms; tünel geometrisi tüneli olan bölgeye ertelendi) |
 | 3. Görsel dilim | Hedef kaliteyi göstermek | Pilot bölge Yüksek ayarda bütçeler içinde | Tamamlandı (gerçek tarayıcıda WebGPU, Yüksek ayar: ortalama 13,9 ms, yaklaşık 72 kare/sn, bütçeyi aşan kare %0,2; çatı ve ağaç dokuları, sokak lambaları ve simge yapılar Faz 5'e kaldı) |
 | 4. Oyun döngüsü | Oynanacak bir oyun | 30 dakikalık kesintisiz oynanış | Sürüyor (etkinlik altyapısı, zamana karşı denemeler, küçük harita, hız noktaları, kredi ve itibar, yerel kayıt, rakipler, sprint ve tur yarışı, garaj, ses, tam ekran harita hazır; 30 dakikalık oynanış denetimi bekleniyor) |
-| 5. İçerik | Dünyayı büyütmek | Bölgeler arası kesintisiz geçiş | |
+| 5. İçerik | Dünyayı büyütmek | Bölgeler arası kesintisiz geçiş | Sürüyor (trafik hazır; sırada yeni araçlar, hava durumu, müzik ve yeni bölgeler) |
 | 6. Cila ve yayın | Herkese açmak | Üç tarayıcıda bütçeler tutuyor | |
 
 Pilot bölge: Beşiktaş–Ortaköy sahil hattı, yaklaşık 2 km × 2 km.

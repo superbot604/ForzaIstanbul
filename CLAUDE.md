@@ -96,6 +96,19 @@ Bu depo tek bir oyun içerir: İstanbul'da geçen, tarayıcıda çalışan açı
   Etkinliklerin rotası, kapıları ve yükseklikleri harita derlemesinde üretilir (`src/map/build/events.ts`,
   biçim `src/map/eventFormat.ts`); oyun rota bulmaz. Yeni etkinlik `tools/build-map.mjs` içindeki `EVENTS`
   listesine eklenir.
+- Trafik `src/game/traffic.ts` içindedir (Three.js ve fizik motoru içe aktarmaz, sabit adımda ilerler, tohumlu
+  rastgele sayı kullanır): araçlar derlemede üretilen ağın (`public/map/traffic.json`, biçim
+  `src/map/trafficFormat.ts`, derleme `src/map/build/traffic.ts`) bağlarında, şeritteki bir hedef noktayı izleyerek
+  gider; oyun yol aramaz, yükseklik sormaz. Trafik sayıları yalnızca `TRAFFIC` tablosunda, araç sayısı kalite
+  ayarının `traffic` alanında durur. Araçlar havuzdan alınır; etkinlik sırasında yol boşalır.
+  Fizik gövdeleri `trafficBodies.ts` içindedir: yalnızca oyuncuya yakın birkaç aracın kinematik gövdesi vardır;
+  oyuncu hızla yaklaşınca gövde dinamiğe çevrilir, oyuncu değerse araç kazalı kalır (`car.free`), değmezse
+  kinematiğe döner. Çizim `trafficCars.ts` içindedir: gövde türü başına yakın ve uzak görünüm için birer
+  `InstancedMesh`; boya ve fren lambası örnek başına `tint` özniteliğidir. Modeller
+  (`public/assets/models/traffic-*.glb`, içinde `near` ve `far` ağları) parlak yeşil boyalı üretilmiştir:
+  malzeme yeşili tanıyıp aracın rengini koyar (`trafficModels.ts`); yeni trafik modeli de aynı yeşille üretilir,
+  oyunun eksenine (+Z ileri, başlangıç noktası zeminde) oturtulmuş olarak eklenir. Model yüklenemezse
+  `trafficCarMesh.ts` içindeki kodla modellenmiş gövde kalır.
 - Sesler `src/audio/` altındadır ve gerçek kayıtlardan çalınır (`public/assets/audio/`, hepsi CC0, `ASSETS.md`
   içinde kayıtlı). `soundModel.ts` fizik durumundan devir, yük, kayma, yol, rüzgâr ve çarpma sayılarını çıkarır
   (Three.js ve tarayıcı içe aktarmaz, sabit adımda ilerler); devir ve vites fizikten (`SoundInput.engine`) gelirse
