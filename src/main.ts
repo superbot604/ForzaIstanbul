@@ -15,6 +15,7 @@ import { createFramePipeline } from './render/pipeline';
 import { QUALITY, QUALITY_LEVELS, initialQuality, nextQuality, type Quality } from './config/quality';
 import { loadCarModel } from './vehicle/carModel';
 import { createCarVisual } from './vehicle/carVisual';
+import { createTireEffects } from './vehicle/tireEffects';
 import { FrameStats, formatStats } from './render/frameStats';
 import { formatHour } from './world/dayCycle';
 import { Vehicle } from './vehicle/vehicle';
@@ -363,6 +364,8 @@ async function start(): Promise<void> {
   state.quality = quality;
   world.setQuality?.(quality);
   trafficCars?.setCount(trafficFixed ?? QUALITY[quality].traffic);
+  const tireEffects = createTireEffects(world.scene);
+  tireEffects.setEnabled(QUALITY[quality].tireEffects);
   window.addEventListener('keydown', (event) => {
     if (event.code !== 'KeyK' || event.repeat) return;
     quality = nextQuality(quality);
@@ -376,6 +379,7 @@ async function start(): Promise<void> {
     pipeline = createFramePipeline(renderer, world.scene, camera, quality);
     world.setQuality?.(quality);
     trafficCars?.setCount(trafficFixed ?? QUALITY[quality].traffic);
+    tireEffects.setEnabled(QUALITY[quality].tireEffects);
     context.resize(QUALITY[quality].maxPixelRatio);
   });
 
@@ -443,6 +447,7 @@ async function start(): Promise<void> {
     carPose.snap();
     chase.snap();
     feel.last = null;
+    tireEffects.breakTrails();
     soundModel.reset();
   }
 
@@ -602,6 +607,7 @@ async function start(): Promise<void> {
     feel.roll += (feel.left * BODY_ROLL - feel.roll) * settle;
     feel.pitch += (-feel.forward * BODY_PITCH - feel.pitch) * settle;
     car.setLean(feel.roll, feel.pitch);
+    tireEffects.update(frameDt, car.root, vehicle.wheelStates(), vehicle.tuning.wheelRadius);
     rivalCars.render(alpha);
 
     chase.update(car.root.position, car.root.quaternion, vehicle.forwardSpeed(), frameDt, {

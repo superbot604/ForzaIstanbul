@@ -3,7 +3,7 @@ import type { DriveInput } from '../input/input';
 import { RAPIER } from '../physics/world';
 import { computeDrive, stepSteering } from './drive';
 import { Drivetrain, type DrivetrainState } from './drivetrain';
-import { tireForce } from './tire';
+import { speedGrip, tireForce } from './tire';
 
 export interface Pose {
   position: { x: number; y: number; z: number };
@@ -18,6 +18,8 @@ type Vec3 = { x: number; y: number; z: number };
 const GRAVITY = -9.81;
 /** Tutunma kuvvetinin, temas noktasının hızını bir adımda ne kadar sıfırladığı (1 tümü). */
 const HOLD_GAIN = 0.8;
+/** Gövdenin duvara ve yere sürtünmesi: düşük tutulur, araç sürtünüp kayar, takılıp devrilmez. */
+const CHASSIS_FRICTION = 0.12;
 /** Patinajda tekerleğin yol hızına eklenen dönüş hızı (m/s, tam patinajda). */
 const SPIN_SPEED = 9;
 
@@ -103,7 +105,7 @@ export class Vehicle {
     world.createCollider(
       RAPIER.ColliderDesc.roundCuboid(half.x - 0.08, half.y - 0.08, half.z - 0.08, 0.08)
         .setDensity(0)
-        .setFriction(0.4)
+        .setFriction(CHASSIS_FRICTION)
         .setRestitution(0.1),
       this.body,
     );
@@ -198,6 +200,7 @@ export class Vehicle {
     const share = t.mass / WHEEL_COUNT;
     const brakeTotal = command.brake * t.brakeForce;
     let spin = 0;
+    const gripBoost = speedGrip(Math.hypot(speed, sideways), t);
 
     for (let i = 0; i < WHEEL_COUNT; i++) {
       const wheel = this.wheels[i]!;
@@ -245,7 +248,7 @@ export class Vehicle {
             vLong,
             vLat,
             load: this.controller.wheelSuspensionForce(i) ?? 0,
-            grip: front ? t.gripFront : t.gripRear,
+            grip: (front ? t.gripFront : t.gripRear) * gripBoost,
             drive: locked ? 0 : (this.engineState.force * axleShare) / 2,
             brake: (brakeTotal * brakeShare) / 2 + t.rollingResistance / WHEEL_COUNT,
             locked,
@@ -278,6 +281,26 @@ export class Vehicle {
     this.applyAero(v, up, grounded);
     this.applyHandbrakeAssist(input, speed, up, grounded);
     if (grounded && !command.handbrake) this.applyYawStability(v, w, up);
+    this.applyAirBalance(w, up);
+  }
+
+  /** Tekerleklerin çoğu yerden kesilince gövdeyi düzleştirir ve yuvarlanmasını sönümler; savrulma yönüne dokunmaz. */
+  private applyAirBalance(w: Vec3, up: Vec3): void {
+    const t = this.tuning;
+    let touching = 0;
+    for (const wheel of this.wheels) if (wheel.grounded) touching++;
+    if (touching >= 3) return;
+    const strength = (touching === 0 ? 1 : 0.5) * this.yawInertia * 0.6;
+    // Gövdenin yukarı eksenini dünyanın yukarısına çeviren eksen: up × Y.
+    const spin = w.x * up.x + w.y * up.y + w.z * up.z;
+    this.body.addTorque(
+      {
+        x: strength * (-up.z * t.airLevel - (w.x - up.x * spin) * t.airDamping),
+        y: strength * -(w.y - up.y * spin) * t.airDamping,
+        z: strength * (up.x * t.airLevel - (w.z - up.z * spin) * t.airDamping),
+      },
+      true,
+    );
   }
 
   /** Tutuşun taşıyabileceğinden hızlı dönüşü sönümler. */
@@ -287,7 +310,7 @@ export class Vehicle {
     if (speed < 8) return;
     const rate = w.x * up.x + w.y * up.y + w.z * up.z;
     // Yanal ivme sınırı: lastik tutuşu ve yere basma kuvveti.
-    const limit = (t.gripRear * (9.81 + (t.downforceCoefficient * speed * speed) / t.mass)) / speed;
+    const limit = (t.gripRear * speedGrip(speed, t) * (9.81 + (t.downforceCoefficient * speed * speed) / t.mass)) / speed;
     const excess = Math.abs(rate) - limit;
     if (excess <= 0) return;
     const torque = -Math.sign(rate) * excess * t.yawStability * this.yawInertia;
