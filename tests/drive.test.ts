@@ -19,6 +19,9 @@ describe('sürüş komutları', () => {
     expect(moving).toMatchObject({ brake: 1, throttle: 0, reverse: false });
     const stopped = computeDrive({ ...NEUTRAL_INPUT, brake: 1 }, 0, T);
     expect(stopped).toMatchObject({ brake: 0, throttle: 1, reverse: true });
+    // Yan kayan araç ileri hızı sıfır olsa da frenlenir.
+    const sideways = computeDrive({ ...NEUTRAL_INPUT, brake: 1 }, 0, T, 0, 15);
+    expect(sideways).toMatchObject({ brake: 1, throttle: 0, reverse: false });
   });
 
   it('geri giderken gaz önce frenler', () => {

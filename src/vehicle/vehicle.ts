@@ -167,11 +167,14 @@ export class Vehicle {
     // Arka aksın kayma açısı (artı = arka sağa kayıyor): karşı direksiyon yardımı bunu izler.
     const rearSideways = sideways - (w.x * up.x + w.y * up.y + w.z * up.z) * t.axleRearZ;
     const slipAngle = Math.abs(speed) > 2 ? Math.atan2(rearSideways, Math.abs(speed)) : 0;
-    const command = computeDrive(input, speed, t, slipAngle);
+    const command = computeDrive(input, speed, t, slipAngle, Math.hypot(speed, sideways));
     this.steering = stepSteering(this.steering, command.steerTarget, dt, t, speed);
 
     const grounded = this.grounded();
-    this.engineState = this.drivetrain.update(dt, command.throttle, command.reverse, speed, this.driveSpin, grounded);
+    // Yan kayarken tekerlekler dönmeye devam eder: vites ve devir aracın toplam hızını izler,
+    // böylece kaymadan çıkışta motor güç bandında kalır.
+    const wheelSpeed = speed > -1 ? Math.hypot(speed, sideways) : speed;
+    this.engineState = this.drivetrain.update(dt, command.throttle, command.reverse, wheelSpeed, this.driveSpin, grounded);
     this.engineThrottle = this.engineState.shifting ? 0 : command.throttle;
 
     this.body.resetForces(false);

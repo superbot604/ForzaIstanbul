@@ -58,11 +58,19 @@ export function counterSteer(slipAngle: number, forwardSpeed: number, tuning: Ve
 
 /** Aracın durmuş sayıldığı hız (m/s). Altında fren girdisi geri vitese döner. */
 const STOPPED_SPEED = 0.8;
+/** Bu hızın (m/s) üstünde yan kayan araç durmuş sayılmaz. */
+const SLIDING_SPEED = 3;
 
 /**
  * Sürücü girdisini, ileri yöndeki hızı (m/s, geri giderken eksi) ve gövde kayma açısını komutlara çevirir.
  */
-export function computeDrive(input: DriveInput, forwardSpeed: number, tuning: VehicleTuning, slipAngle = 0): DriveCommand {
+export function computeDrive(
+  input: DriveInput,
+  forwardSpeed: number,
+  tuning: VehicleTuning,
+  slipAngle = 0,
+  groundSpeed = Math.abs(forwardSpeed),
+): DriveCommand {
   let throttle = 0;
   let brake = 0;
   let reverse = false;
@@ -72,14 +80,16 @@ export function computeDrive(input: DriveInput, forwardSpeed: number, tuning: Ve
     else throttle = input.throttle;
   }
   if (input.brake > 0) {
-    if (forwardSpeed > STOPPED_SPEED) brake = Math.max(brake, input.brake);
+    // Yan kayan araç da frenlenir: geri vitese ancak araç durunca geçilir.
+    const sliding = groundSpeed > SLIDING_SPEED && forwardSpeed > -STOPPED_SPEED;
+    if (forwardSpeed > STOPPED_SPEED || sliding) brake = Math.max(brake, input.brake);
     else if (input.throttle === 0) {
       reverse = true;
       throttle = input.brake;
     }
   }
   // Girdi yokken duran araç yokuşta kaymasın.
-  if (throttle === 0 && brake === 0 && Math.abs(forwardSpeed) < STOPPED_SPEED) brake = 1;
+  if (throttle === 0 && brake === 0 && groundSpeed < STOPPED_SPEED) brake = 1;
 
   const limit = Math.min(
     tuning.steerAngleLow,

@@ -124,7 +124,7 @@ export const DEFAULT_TUNING: VehicleTuning = {
   handbrakeGrip: 0.85,
   handbrakeSteerBoost: 1.4,
   handbrakeYawAssist: 3,
-  engineForce: 17000,
+  engineForce: 15000,
   rearDriveShare: 0.7,
   topSpeed: 68,
   gears: [0.27, 0.42, 0.57, 0.72, 0.86, 1],
