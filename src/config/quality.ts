@@ -16,12 +16,14 @@ export interface QualitySettings {
   water: boolean;
   /** Kayan lastiğin izi ve dumanı. */
   tireEffects: boolean;
+  /** Şehirde aynı anda dolaşan sivil araç sayısı. */
+  traffic: number;
 }
 
 export const QUALITY: Record<Quality, QualitySettings> = {
-  low: { label: 'Düşük', maxPixelRatio: 1, bloom: false, ambientOcclusion: false, surfaceDetail: false, water: false, tireEffects: false },
-  medium: { label: 'Orta', maxPixelRatio: 1.5, bloom: true, ambientOcclusion: false, surfaceDetail: true, water: true, tireEffects: true },
-  high: { label: 'Yüksek', maxPixelRatio: 2, bloom: true, ambientOcclusion: true, surfaceDetail: true, water: true, tireEffects: true },
+  low: { label: 'Düşük', maxPixelRatio: 1, bloom: false, ambientOcclusion: false, surfaceDetail: false, water: false, tireEffects: false, traffic: 8 },
+  medium: { label: 'Orta', maxPixelRatio: 1.5, bloom: true, ambientOcclusion: false, surfaceDetail: true, water: true, tireEffects: true, traffic: 14 },
+  high: { label: 'Yüksek', maxPixelRatio: 2, bloom: true, ambientOcclusion: true, surfaceDetail: true, water: true, tireEffects: true, traffic: 18 },
 };
 
 export function isQuality(value: unknown): value is Quality {

@@ -15,6 +15,8 @@ import type { BackdropFile } from '../backdropFormat.ts';
 import { buildEvents, type EventPlan } from './events.ts';
 import { EVENT_FORMAT_VERSION, OVERVIEW_UNIT, type EventFile, type RoadOverview } from '../eventFormat.ts';
 import { seaPolygons } from './coastline.ts';
+import { buildTraffic } from './traffic.ts';
+import type { TrafficFile } from '../trafficFormat.ts';
 import {
   centroid, clipPolygon, clipPolyline, polylineLength, signedArea, simplify,
   type Point, type Rect,
@@ -54,6 +56,8 @@ export interface BuiltMap {
   overview: RoadOverview;
   /** Uzak arazi, şehir silueti ve köprü. */
   backdrop: BackdropFile;
+  /** Sivil araçların gittiği yol ağı. */
+  traffic: TrafficFile;
 }
 
 const QUAY_HEIGHT = 0.9;
@@ -363,5 +367,9 @@ export function buildTiles(source: MapFeatures, options: BuildOptions): BuiltMap
     footprints: options.backdrop?.footprints ?? [],
     bridge: options.backdrop?.bridge ?? [],
   });
-  return { manifest, tiles, events: { v: EVENT_FORMAT_VERSION, events }, overview, backdrop };
+  const traffic = buildTraffic(features.roads, region, (x, z, road) => {
+    const deck = decks.get(road.id);
+    return deck ? heightAlongLine(road.line.flat(), deck.heights, x, z) : sampleGrid(heights, x, z);
+  });
+  return { manifest, tiles, events: { v: EVENT_FORMAT_VERSION, events }, overview, backdrop, traffic };
 }

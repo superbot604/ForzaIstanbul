@@ -169,7 +169,7 @@ function build() {
     if (error.code !== 'ENOENT') throw error;
     console.warn('Arka plan verisi eksik; ufuk boş derlenecek. `npm run map:footprints` ve `npm run map:backdrop` indirir.');
   }
-  const { manifest, tiles, events, overview, backdrop: backdropFile } = buildTiles(features, {
+  const { manifest, tiles, events, overview, backdrop: backdropFile, traffic } = buildTiles(features, {
     backdrop,
     events: EVENTS,
     footprints,
@@ -192,6 +192,9 @@ function build() {
   writeFileSync(join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 1) + '\n');
   writeFileSync(join(outDir, 'events.json'), JSON.stringify(events));
   writeFileSync(join(outDir, 'roads.json'), JSON.stringify(overview));
+  const trafficText = JSON.stringify(traffic);
+  writeFileSync(join(outDir, 'traffic.json'), trafficText);
+  console.log(`trafik ağı: ${traffic.nodes} düğüm, ${traffic.links.length} bağ, ${(trafficText.length / 1024).toFixed(0)} kB`);
   const backdropText = JSON.stringify(backdropFile);
   writeFileSync(join(outDir, 'backdrop.json'), backdropText);
   console.log(`arka plan: ${backdropFile.boxes.length / 7} kutu, ${(backdropText.length / 1024).toFixed(0)} kB`);

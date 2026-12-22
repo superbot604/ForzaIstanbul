@@ -90,6 +90,14 @@ try {
         if (testCase.rivals !== undefined && rivals !== testCase.rivals) throw new Error(`beklenen rakip ${testCase.rivals}, gelen ${rivals}`);
       }
 
+      // Trafik: serbest dolaşımda yollara sivil araçlar çıkar, etkinlik sırasında yollar boştur.
+      if (testCase.tiles && !testCase.event) {
+        await page.waitForFunction(() => window.__race.traffic > 0, null, { timeout: 120_000 });
+      } else if (testCase.event) {
+        const traffic = await page.evaluate(() => window.__race.traffic);
+        if (traffic !== 0) throw new Error(`etkinlik sırasında yolda ${traffic} trafik aracı var`);
+      }
+
       // Sürüş: gaza basılınca araç hızlanmalı.
       await page.keyboard.down('KeyW');
       await page.waitForFunction(() => window.__race.speedKmh > 15, null, { timeout: 120_000 });

@@ -12,7 +12,7 @@ import {
   type BackendName,
 } from './render/renderer';
 import { createFramePipeline } from './render/pipeline';
-import { QUALITY, initialQuality, nextQuality, type Quality } from './config/quality';
+import { QUALITY, QUALITY_LEVELS, initialQuality, nextQuality, type Quality } from './config/quality';
 import { loadCarModel } from './vehicle/carModel';
 import { createCarVisual } from './vehicle/carVisual';
 import { createTireEffects } from './vehicle/tireEffects';
@@ -26,6 +26,9 @@ import { Progress, parseSave } from './game/progress';
 import { createEventMarkers, type EventMarkers } from './game/eventMarkers';
 import { createRivalCars } from './game/rivalCars';
 import { rivalPose } from './game/rivals';
+import { createTrafficNetwork } from './game/traffic';
+import { createTrafficCars, type TrafficCars } from './game/trafficCars';
+import type { TrafficFile } from './map/trafficFormat';
 import type { EventFile, RoadOverview } from './map/eventFormat';
 import { createMinimap, type Minimap } from './ui/minimap';
 import { createCityMap, type CityMap } from './ui/cityMap';
@@ -75,6 +78,8 @@ interface DebugState {
   /** Rakipli yarışta oyuncunun sırası ve rakip sayısı; yoksa 0. */
   position: number;
   rivals: number;
+  /** Yoldaki sivil araç sayısı. */
+  traffic: number;
   /** Ses modelinin seçtiği vites. */
   gear: number;
   /** Ses kayıtlarının durumu (`CarAudio.status`). */
@@ -114,6 +119,7 @@ const state: DebugState = {
   events: 0,
   position: 0,
   rivals: 0,
+  traffic: 0,
   gear: 1,
   audio: 'bekliyor',
   credits: 0,
@@ -173,6 +179,23 @@ async function loadEvents(mapUrl: URL | undefined): Promise<{ events: EventFile;
   }
 }
 
+/** Trafik ağını okur; dosya yoksa şehir trafiksiz açılır. */
+async function loadTraffic(mapUrl: URL | undefined): Promise<TrafficFile | null> {
+  if (!mapUrl) return null;
+  try {
+    const response = await fetch(new URL('traffic.json', mapUrl));
+    if (!response.ok) throw new Error(`traffic.json: ${response.status}`);
+    return (await response.json()) as TrafficFile;
+  } catch (error) {
+    console.warn('Trafik ağı yüklenemedi; yollar boş.', error);
+    return null;
+  }
+}
+
+/** Yakındaki trafik araçlarının motoru bu uzaklığa kadar (m) duyulur; en çok şu kadar araç seslendirilir. */
+const TRAFFIC_SOUND_RANGE = 55;
+const TRAFFIC_SOUND_VOICES = 3;
+
 /** Bir m/s² ivmenin gövdeyi yatırdığı açı (rad). */
 const BODY_ROLL = 0.0042;
 const BODY_PITCH = 0.0026;
@@ -229,7 +252,14 @@ async function start(): Promise<void> {
 
   // Etkinlikler: haritayla gelir. Test pistinde ya da dosyalar yoksa yalnızca serbest sürüş vardır.
   loading.progress(0.8, 'Etkinlikler yükleniyor…');
-  const eventData = await loadEvents(world.mapUrl);
+  const [eventData, trafficFile] = await Promise.all([loadEvents(world.mapUrl), loadTraffic(world.mapUrl)]);
+  // Trafik: `?traffic=sayı` araç sayısını sabitler (0 kapatır); yoksa sayı kalite ayarından gelir.
+  const trafficParam = new URLSearchParams(location.search).get('traffic');
+  const trafficFixed = trafficParam !== null && Number.isFinite(Number(trafficParam)) ? Math.max(0, Math.round(Number(trafficParam))) : null;
+  const trafficCapacity = Math.max(trafficFixed ?? 0, ...QUALITY_LEVELS.map((level) => QUALITY[level].traffic));
+  const trafficCars: TrafficCars | null = trafficFile
+    ? createTrafficCars(world.scene, physics, createTrafficNetwork(trafficFile), trafficCapacity, () => vehicle.body.collider(0), new URL('assets/models/', document.baseURI))
+    : null;
   const director = new EventDirector(eventData?.events.events ?? [], loadProgress());
   state.events = director.events.length;
   let markers: EventMarkers | null = null;
@@ -333,6 +363,7 @@ async function start(): Promise<void> {
   let pipeline = createFramePipeline(renderer, world.scene, camera, quality);
   state.quality = quality;
   world.setQuality?.(quality);
+  trafficCars?.setCount(trafficFixed ?? QUALITY[quality].traffic);
   const tireEffects = createTireEffects(world.scene);
   tireEffects.setEnabled(QUALITY[quality].tireEffects);
   window.addEventListener('keydown', (event) => {
@@ -347,6 +378,7 @@ async function start(): Promise<void> {
     pipeline.dispose();
     pipeline = createFramePipeline(renderer, world.scene, camera, quality);
     world.setQuality?.(quality);
+    trafficCars?.setCount(trafficFixed ?? QUALITY[quality].traffic);
     tireEffects.setEnabled(QUALITY[quality].tireEffects);
     context.resize(QUALITY[quality].maxPixelRatio);
   });
@@ -497,6 +529,10 @@ async function start(): Promise<void> {
     }
 
     rivalCars.step(director.run);
+    // Trafik: etkinlik sırasında ve araç ışınlanırken yollar boşalır.
+    const before = vehicle.body.linvel();
+    const trafficFocus = { x: position.x, y: position.y, z: position.z, vx: before.x, vz: before.z };
+    trafficCars?.step(dt, trafficFocus, !director.run && !warp);
     vehicle.update(drive, dt);
     physics.step();
 
@@ -542,9 +578,15 @@ async function start(): Promise<void> {
         return { x: pose.x, z: pose.z, yaw: pose.yaw, speed: rival.speed };
       });
       rivalSounds = rivalSoundModel.update(dt, { x: here.x, z: here.z, yaw, speed: vehicle.forwardSpeed() }, sources, vehicle.tuning.topSpeed);
-    } else if (rivalSounds.length > 0) {
-      rivalSounds = [];
-      rivalSoundModel.reset();
+    } else {
+      // Serbest dolaşımda yakındaki trafik duyulur.
+      const sources = trafficCars?.nearby(trafficFocus, TRAFFIC_SOUND_RANGE, TRAFFIC_SOUND_VOICES) ?? [];
+      if (sources.length > 0) {
+        rivalSounds = rivalSoundModel.update(dt, { x: trafficFocus.x, z: trafficFocus.z, yaw, speed: vehicle.forwardSpeed() }, sources, vehicle.tuning.topSpeed);
+      } else if (rivalSounds.length > 0) {
+        rivalSounds = [];
+        rivalSoundModel.reset();
+      }
     }
     state.gear = sound.gear;
     state.steps++;
@@ -553,6 +595,7 @@ async function start(): Promise<void> {
     state.reputation = director.progress.reputation;
     state.position = run?.raced ? run.position : 0;
     state.rivals = run?.rivals.length ?? 0;
+    state.traffic = trafficCars?.count() ?? 0;
     state.event = run ? { id: run.event.id, phase: run.phase, gate: run.nextGate, elapsed: run.elapsed } : null;
   }
 
@@ -572,6 +615,7 @@ async function start(): Promise<void> {
       impact: feel.impact,
     });
     feel.impact = 0;
+    trafficCars?.render(alpha, car.root.position);
     world.beforeRender(alpha, car.root.position, vehicle.body.linvel());
     const day = world.day.state();
     headlights.intensity = day.night > 0.4 ? HEADLIGHT_INTENSITY : 0;

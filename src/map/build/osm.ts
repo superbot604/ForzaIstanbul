@@ -31,6 +31,8 @@ export interface RoadFeature {
   name?: string;
   tunnel: boolean;
   bridge: boolean;
+  /** Tek yönlü yol: 1 çizgi yönünde, -1 ters yönde akar. Trafik ağı bunu okur. */
+  oneWay?: 1 | -1;
   line: Point[];
 }
 export interface BuildingFeature {
@@ -273,6 +275,7 @@ export function extractFeatures(elements: readonly OsmElement[], projection: Pro
         ...(tags.name ? { name: tags.name } : {}),
         tunnel: tags.tunnel !== undefined && tags.tunnel !== 'no',
         bridge: tags.bridge !== undefined && tags.bridge !== 'no',
+        ...(oneWay ? { oneWay: tags.oneway === '-1' ? (-1 as const) : (1 as const) } : {}),
         line,
       });
       continue;
