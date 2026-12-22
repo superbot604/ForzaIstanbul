@@ -2,7 +2,7 @@ import {
   HEIGHT_CELL, TILE_FORMAT_VERSION, TILE_SIZE, TILE_UNIT, encodeHeights, tileIndex, tileKey,
   type Coords, type MapManifest, type Tile,
 } from '../tileFormat.ts';
-import { bridgeDecks, lowerUnderDecks, type BridgeDeck } from './bridges.ts';
+import { bridgeDecks, cutUnderpasses, findUnderpasses, lowerUnderDecks, raiseOverRoads, underpassFaults, type BridgeDeck } from './bridges.ts';
 import { smoothRoads } from './smoothRoads.ts';
 import { findCrossings } from './crossings.ts';
 import { fitRoadsToBuildings } from './clearance.ts';
@@ -153,6 +153,10 @@ export function buildTiles(source: MapFeatures, options: BuildOptions): BuiltMap
   const ground = heights;
   const decks = new Map<number, BridgeDeck>();
   for (const deck of bridgeDecks(features.roads, (x, z) => sampleGrid(ground, x, z))) decks.set(deck.road.id, deck);
+  // Köprünün altından geçen yollar: tabliye yükseltilir, yetmediği yerde alttaki yol yarmaya alınır.
+  const underpasses = findUnderpasses([...decks.values()], features.roads);
+  raiseOverRoads([...decks.values()], underpasses, (x, z) => sampleGrid(ground, x, z));
+  heights = cutUnderpasses(heights, underpasses, features.roads);
   heights = applySea(lowerUnderDecks(heights, [...decks.values()]), sea);
   const wideDem = options.backdrop?.dem;
   if (wideDem) {
@@ -281,6 +285,24 @@ export function buildTiles(source: MapFeatures, options: BuildOptions): BuiltMap
     const deck = decks.get(road.id);
     return deck ? heightAlongLine(road.line.flat(), deck.heights, x, z) : sampleGrid(heights, x, z);
   });
+  // Köprünün altında payı kalmayan yol: tabliye yolu duvar gibi keser. Etkinlik rotasındaysa derleme durur.
+  for (const { under, gap } of underpassFaults(underpasses, (x, z) => sampleGrid(heights, x, z))) {
+    const where = `x ${under.x.toFixed(0)}, z ${under.z.toFixed(0)}: köprü ${under.deck.road.id}, alttaki yol ${under.road.id}, açıklık ${gap.toFixed(1)} m`;
+    const near = (ax: number, az: number, bx: number, bz: number) => {
+      const dx = bx - ax, dz = bz - az;
+      const t = Math.min(1, Math.max(0, ((under.x - ax) * dx + (under.z - az) * dz) / Math.max(1e-9, dx * dx + dz * dz)));
+      return Math.hypot(ax + dx * t - under.x, az + dz * t - under.z) < under.road.width / 2 + 4;
+    };
+    const blocked = events.find((event) => {
+      const line: number[] = [];
+      for (let i = 0; i + 1 < event.route.length; i += 2) line.push(event.route[i]! * OVERVIEW_UNIT, event.route[i + 1]! * OVERVIEW_UNIT);
+      for (let i = 0; i + 2 < (event.path?.length ?? 0); i += 3) line.push(event.path![i]! * OVERVIEW_UNIT, event.path![i + 2]! * OVERVIEW_UNIT);
+      for (let i = 0; i + 3 < line.length; i += 2) if (near(line[i]!, line[i + 1]!, line[i + 2]!, line[i + 3]!)) return true;
+      return false;
+    });
+    if (blocked) throw new Error(`"${blocked.name}" rotasını köprü kesiyor (${where})`);
+    console.warn(`uyarı: köprünün altında pay yok (${where})`);
+  }
   const overview: RoadOverview = {
     v: EVENT_FORMAT_VERSION,
     roads: features.roads

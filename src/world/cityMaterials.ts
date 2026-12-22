@@ -157,12 +157,12 @@ function overlayMaterial(layer: number, detailed: boolean, textures: SurfaceText
 }
 
 /**
- * Bina malzemesi. Ayrıntılı ayarda cepheye pencere deseni işlenir: `uv` duvar boyunca pencere
+ * Bina malzemesi. Cepheye her kalite ayarında pencere deseni işlenir (Düşük ayarda yalnızca sıva
+ * dokusu yoktur; desen hesapla çizildiği için ucuzdur): `uv` duvar boyunca pencere
  * aralığını ve çatıdan aşağı katları sayar; her aralığın ortası koyu, parlak bir camdır. Çatıda ve
  * kısa duvarlarda `uv` tam sayı olduğu için pencere çıkmaz.
  */
-function buildingMaterial(detailed: boolean, textures: SurfaceTextures | null): THREE.MeshStandardNodeMaterial {
-  if (!detailed) return new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
+function buildingMaterial(textures: SurfaceTextures | null): THREE.MeshStandardNodeMaterial {
   const material = new THREE.MeshStandardNodeMaterial({ metalness: 0 });
   // `u` içindeki işaretler ayıklanır: dükkân katı ve bina üslubu (bkz. `tileGeometry.ts`).
   const raw = uv();
@@ -316,7 +316,7 @@ export function createCityMaterials({ surfaceDetail: detailed, water, textures }
     terrain,
     sea: seaMaterial(water),
     layers: [overlayMaterial(0, detailed, textures), overlayMaterial(1, detailed, textures), overlayMaterial(2, detailed, textures)],
-    buildings: buildingMaterial(detailed, textures),
+    buildings: buildingMaterial(detailed ? textures : null),
     structures,
     deckMarks,
   };

@@ -136,3 +136,234 @@ export function lowerUnderDecks(grid: HeightGrid, decks: readonly BridgeDeck[]):
   }
   return { ...grid, data };
 }
+
+/** Bir köprünün, zemindeki bir araç yolunun üstünden geçtiği yer. */
+export interface Underpass {
+  deck: BridgeDeck;
+  /** Alttan geçen yol. */
+  road: RoadFeature;
+  x: number;
+  z: number;
+  /** Köprü boyunca, köprünün başından uzaklık (m). */
+  along: number;
+}
+
+/**
+ * Köprülerin zemindeki araç yollarını kestiği yerleri bulur. Köprünün yola bağlandığı uçlar
+ * (ortak nokta) kesişme sayılmaz: orada köprü yola iner.
+ */
+export function findUnderpasses(decks: readonly BridgeDeck[], roads: readonly RoadFeature[]): Underpass[] {
+  const JOIN = 1.5;
+  const out: Underpass[] = [];
+  const below = roads.filter((road) => !road.bridge && !road.tunnel && road.kind !== 'path' && road.kind !== 'pedestrian' && road.line.length >= 2);
+  for (const deck of decks) {
+    const line = deck.road.line;
+    const along = lengths(line);
+    const ends = [line[0]!, line[line.length - 1]!];
+    for (const road of below) {
+      for (let i = 1; i < line.length; i++) {
+        const a = line[i - 1]!, b = line[i]!;
+        for (let k = 1; k < road.line.length; k++) {
+          const c = road.line[k - 1]!, d = road.line[k]!;
+          const rx = b[0] - a[0], rz = b[1] - a[1];
+          const sx = d[0] - c[0], sz = d[1] - c[1];
+          const cross = rx * sz - rz * sx;
+          if (Math.abs(cross) < 1e-9) continue;
+          const t = ((c[0] - a[0]) * sz - (c[1] - a[1]) * sx) / cross;
+          const u = ((c[0] - a[0]) * rz - (c[1] - a[1]) * rx) / cross;
+          if (t < 0 || t > 1 || u < 0 || u > 1) continue;
+          const x = a[0] + rx * t, z = a[1] + rz * t;
+          if (ends.some((end) => Math.hypot(end[0] - x, end[1] - z) < JOIN)) continue;
+          out.push({ deck, road, x, z, along: along[i - 1]! + (along[i]! - along[i - 1]!) * t });
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/** Köprü ile altından geçen yol arasındaki ölçüler (m). */
+export const UNDERPASS = {
+  /** Alttaki yolun yüzeyinden tabliyenin üst yüzüne: araç payı ve tabliye kalınlığı. */
+  clearance: 5.6,
+  /** Denetimde kabul edilen en az pay. */
+  minClearance: 5,
+  /** Tabliyenin yükselirken alabildiği en büyük eğim. */
+  deckSlope: 0.1,
+  /** Tabliye çizgisine eklenen köşelerin aralığı. */
+  deckStep: 6,
+  /** Yarmanın, alttaki yol boyunca alabildiği en büyük eğim. */
+  cutSlope: 0.09,
+  /** Yarmanın en kısa rampası. */
+  minRamp: 24,
+  /** Yarmanın yanındaki şevin eğimi. */
+  bank: 0.4,
+  /** Yol kenarından bu kadar öteye kadar yarmanın tabanı düzdür. */
+  shoulder: 6,
+} as const;
+
+const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+
+/** Çizgi boyunca `s` uzaklığındaki yükseklik; köşeler arasında doğrusaldır. */
+function heightAt(along: readonly number[], heights: readonly number[], s: number): number {
+  for (let i = 1; i < along.length; i++) {
+    if (s <= along[i]! || i === along.length - 1) {
+      const span = Math.max(1e-6, along[i]! - along[i - 1]!);
+      return mix(heights[i - 1]!, heights[i]!, Math.min(1, Math.max(0, (s - along[i - 1]!) / span)));
+    }
+  }
+  return heights[0] ?? 0;
+}
+
+/**
+ * Altından yol geçen tabliyeyi kesişmede yükseltir. Yükseklik verisi köprü ile altındaki yolu
+ * ayıramaz: ikisi aynı düzeyde kalır ve tabliye yolu duvar gibi keser. Tabliye iki ucunda yerinde
+ * kalır (yola ya da komşu köprüye orada bağlanır), arada en çok `deckSlope` eğimle yükselir.
+ * Tabliye çizgisine kesişmelerde ve aralarda köşe eklenir; `Underpass.along` geçerli kalır.
+ */
+export function raiseOverRoads(decks: readonly BridgeDeck[], underpasses: readonly Underpass[], ground: (x: number, z: number) => number): void {
+  for (const deck of decks) {
+    const mine = underpasses.filter((under) => under.deck === deck);
+    if (mine.length === 0) continue;
+    const line = deck.road.line;
+    const along = lengths(line);
+    const total = along.at(-1)!;
+    // Eski köşeler yerinde kalır; kesişmeler ve aradaki adımlar onlara çok yakın değilse eklenir.
+    const stops = [...along];
+    const add = (s: number, room: number) => {
+      if (stops.every((other) => Math.abs(other - s) > room)) stops.push(s);
+    };
+    for (const under of mine) add(under.along, 0.05);
+    for (let s = UNDERPASS.deckStep; s < total; s += UNDERPASS.deckStep) add(s, UNDERPASS.deckStep / 3);
+    const sorted = stops.sort((a, b) => a - b);
+    const base = (s: number) => heightAt(along, deck.heights, s);
+    const wants = mine.map((under) => ({ s: under.along, lift: Math.max(0, ground(under.x, under.z) + UNDERPASS.clearance - base(under.along)) }));
+    const points: Point[] = [];
+    const heights: number[] = [];
+    for (const s of sorted) {
+      let index = 1;
+      while (index < along.length - 1 && along[index]! < s) index++;
+      const t = (s - along[index - 1]!) / Math.max(1e-6, along[index]! - along[index - 1]!);
+      const a = line[index - 1]!, b = line[index]!;
+      const corner = along.indexOf(s);
+      points.push(corner >= 0 ? line[corner]! : [mix(a[0], b[0], t), mix(a[1], b[1], t)]);
+      let lift = 0;
+      for (const want of wants) lift = Math.max(lift, want.lift - UNDERPASS.deckSlope * Math.abs(s - want.s));
+      heights.push(base(s) + Math.min(lift, UNDERPASS.deckSlope * Math.min(s, total - s)));
+    }
+    deck.road.line = points;
+    deck.heights = heights;
+  }
+}
+
+/**
+ * Tabliyenin yükselmesi yetmeyen kesişmelerde alttaki yolu yarmaya alır: yol kesişmede gereken
+ * kadar iner, iki yöne yumuşak rampayla eski düzeyine çıkar. Rampa yolun bittiği yerde, en az
+ * dönüşle süren zemin yolunda devam eder.
+ */
+export function cutUnderpasses(grid: HeightGrid, underpasses: readonly Underpass[], roads: readonly RoadFeature[]): HeightGrid {
+  const STEP = 2;
+  const drivable = roads.filter((road) => !road.bridge && !road.tunnel && road.kind !== 'path' && road.kind !== 'pedestrian' && road.line.length >= 2);
+  const ends = new Map<string, RoadFeature[]>();
+  for (const road of drivable) {
+    for (const point of [road.line[0]!, road.line[road.line.length - 1]!]) {
+      const key = nodeKey(point);
+      ends.set(key, [...(ends.get(key) ?? []), road]);
+    }
+  }
+  const sample = (x: number, z: number): number => {
+    const fx = Math.min(grid.cols - 1.001, Math.max(0, (x - grid.originX) / grid.cell));
+    const fz = Math.min(grid.rows - 1.001, Math.max(0, (z - grid.originZ) / grid.cell));
+    const i = Math.floor(fx), j = Math.floor(fz);
+    const at = (c: number, r: number) => grid.data[r * grid.cols + c]!;
+    return mix(mix(at(i, j), at(i + 1, j), fx - i), mix(at(i, j + 1), at(i + 1, j + 1), fx - i), fz - j);
+  };
+  const data = new Float32Array(grid.data);
+  for (const under of underpasses) {
+    const deckAlong = lengths(under.deck.road.line);
+    const depth = sample(under.x, under.z) + UNDERPASS.clearance - heightAt(deckAlong, under.deck.heights, under.along);
+    if (depth <= 0.05) continue;
+    const level = under.deck.road.width / 2 + 4;
+    const ramp = Math.max(UNDERPASS.minRamp, (depth * Math.PI) / (2 * UNDERPASS.cutSlope));
+    const flat = under.road.width / 2 + UNDERPASS.shoulder;
+    const reach = flat + depth / UNDERPASS.bank;
+    const span = Math.ceil(reach / grid.cell);
+    const lower = (x: number, z: number, travelled: number) => {
+      const t = Math.min(1, Math.max(0, (travelled - level) / ramp));
+      const floor = sample(x, z) - depth * (0.5 + 0.5 * Math.cos(Math.PI * t));
+      const ci = Math.round((x - grid.originX) / grid.cell);
+      const cj = Math.round((z - grid.originZ) / grid.cell);
+      for (let j = Math.max(0, cj - span); j <= Math.min(grid.rows - 1, cj + span); j++) {
+        for (let i = Math.max(0, ci - span); i <= Math.min(grid.cols - 1, ci + span); i++) {
+          const distance = Math.hypot(grid.originX + i * grid.cell - x, grid.originZ + j * grid.cell - z);
+          const limit = floor + Math.max(0, distance - flat) * UNDERPASS.bank;
+          const node = j * grid.cols + i;
+          if (data[node]! > limit) data[node] = limit;
+        }
+      }
+    };
+    // Kesişmenin düştüğü parçayı bul, iki yöne yürü.
+    let segment = 1;
+    let best = Infinity;
+    for (let k = 1; k < under.road.line.length; k++) {
+      const a = under.road.line[k - 1]!, b = under.road.line[k]!;
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      const t = Math.min(1, Math.max(0, ((under.x - a[0]) * (b[0] - a[0]) + (under.z - a[1]) * (b[1] - a[1])) / (length * length)));
+      const distance = Math.hypot(mix(a[0], b[0], t) - under.x, mix(a[1], b[1], t) - under.z);
+      if (distance < best) { best = distance; segment = k; }
+    }
+    lower(under.x, under.z, 0);
+    for (const direction of [1, -1] as const) {
+      let road = under.road;
+      let forward = direction === 1;
+      let index = forward ? segment : segment - 1;
+      let from: Point = [under.x, under.z];
+      let travelled = 0;
+      const seen = new Set<RoadFeature>([road]);
+      while (travelled < level + ramp) {
+        const to = road.line[index];
+        if (!to) {
+          // Yol bitti: aynı noktadan en az dönüşle süren yola geç.
+          const last = road.line[forward ? road.line.length - 1 : 0]!;
+          const before = road.line[forward ? road.line.length - 2 : 1]!;
+          const heading = Math.atan2(last[1] - before[1], last[0] - before[0]);
+          let next: { road: RoadFeature; forward: boolean; turn: number } | null = null;
+          for (const other of ends.get(nodeKey(last)) ?? []) {
+            if (seen.has(other)) continue;
+            const starts = nodeKey(other.line[0]!) === nodeKey(last);
+            const ahead = other.line[starts ? 1 : other.line.length - 2]!;
+            let turn = Math.abs(Math.atan2(ahead[1] - last[1], ahead[0] - last[0]) - heading);
+            if (turn > Math.PI) turn = Math.PI * 2 - turn;
+            if (turn < Math.PI / 3 && (!next || turn < next.turn)) next = { road: other, forward: starts, turn };
+          }
+          if (!next) break;
+          road = next.road;
+          forward = next.forward;
+          seen.add(road);
+          index = forward ? 1 : road.line.length - 2;
+          from = last;
+          continue;
+        }
+        const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+        for (let s = STEP; s < length + STEP; s += STEP) {
+          const t = Math.min(1, s / Math.max(1e-6, length));
+          lower(mix(from[0], to[0], t), mix(from[1], to[1], t), travelled + Math.min(s, length));
+        }
+        travelled += length;
+        from = to;
+        index += forward ? 1 : -1;
+      }
+    }
+  }
+  return { ...grid, data };
+}
+
+/** Payı yetmeyen kesişmeler: tabliyenin üst yüzü ile alttaki yolun arasındaki açıklık (m). */
+export function underpassFaults(underpasses: readonly Underpass[], ground: (x: number, z: number) => number): { under: Underpass; gap: number }[] {
+  const out: { under: Underpass; gap: number }[] = [];
+  for (const under of underpasses) {
+    const gap = heightAt(lengths(under.deck.road.line), under.deck.heights, under.along) - ground(under.x, under.z);
+    if (gap < UNDERPASS.minClearance) out.push({ under, gap });
+  }
+  return out;
+}

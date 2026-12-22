@@ -78,6 +78,27 @@ export function createTreeGeometries(): THREE.BufferGeometry[] {
   return [broad, cypress];
 }
 
+/**
+ * Uzak karolar için sade ağaçlar: aynı sırayla aynı türler, beşte bir üçgenle. Uzaktan yalnızca
+ * siluet ve renk okunur; yumrular seçilmez.
+ */
+export function createFarTreeGeometries(): THREE.BufferGeometry[] {
+  const stem = (height: number, radius: number) => {
+    const geometry = new THREE.CylinderGeometry(radius * 0.6, radius, height, 3, 1, true).translate(0, height / 2, 0).toNonIndexed();
+    geometry.deleteAttribute('uv');
+    return paint(geometry, () => TRUNK_COLOR);
+  };
+  const broad = merge([
+    stem(2.9, 0.3),
+    lobe(roughen(new THREE.IcosahedronGeometry(1, 0).scale(2.15, 1.9, 2.15), 0.2, 1), 0, 4.3, 0, 2.2, 6.4, CROWN_COLOR),
+  ]);
+  const cypress = merge([
+    stem(1.2, 0.22),
+    lobe(new THREE.IcosahedronGeometry(1, 0).scale(0.85, 3.1, 0.85), 0, 3.7, 0, 0.6, 6.8, CYPRESS_COLOR),
+  ]);
+  return [broad, cypress];
+}
+
 /** Bir ağacın türü: konumundan türetilir, her yüklemede aynıdır. */
 function treeKind(x: number, z: number): number {
   return (Math.abs(Math.sin(x * 4.137 + z * 9.731) * 15731.743) % 1) < CYPRESS_SHARE ? 1 : 0;
