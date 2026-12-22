@@ -14,6 +14,8 @@ import { buildTiles } from '../src/map/build/tiles.ts';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const rawDir = join(root, 'data', 'osm');
 const demFile = join(root, 'data', 'dem', 'dem.json');
+const footprintFile = join(root, 'data', 'footprints', 'footprints.json');
+const FOOTPRINT_INDEX = 'https://minedbuildings.z5.web.core.windows.net/global-buildings/dataset-links.csv';
 // Copernicus GLO-30 yükseklik modeli (30 m), bulut için düzenlenmiş GeoTIFF.
 const DEM_URL =
   'https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N41_00_E029_00_DEM/Copernicus_DSM_COG_10_N41_00_E029_00_DEM.tif';
@@ -70,6 +72,7 @@ async function fetchRaw() {
   }
   writeFileSync(join(rawDir, 'fetched.txt'), new Date().toISOString().slice(0, 10));
   await fetchDem();
+  await fetchFootprints();
 }
 
 /** Bölgeyi payıyla kaplayan yükseklik penceresini indirir; dosyanın yalnızca gereken kısmı okunur. */
@@ -139,8 +142,17 @@ function build() {
   }
 
   const features = extractFeatures(elements, projection);
+  let footprints = [];
+  try {
+    const { rings } = JSON.parse(readFileSync(footprintFile, 'utf8'));
+    footprints = rings.map((ring) => ring.map(([lon, lat]) => projection.toWorld(lat, lon)));
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    console.warn('Bina izi verisi yok; yalnızca OpenStreetMap binaları derlenecek. `npm run map:footprints` indirir.');
+  }
   const { manifest, tiles, events, overview } = buildTiles(features, {
     events: EVENTS,
+    footprints,
     name: REGION.name,
     origin,
     region: { minX, minZ, maxX, maxZ },
@@ -176,9 +188,56 @@ function build() {
   console.log(`başlangıç: x ${manifest.spawn.x}, y ${manifest.spawn.y}, z ${manifest.spawn.z}, yön ${manifest.spawn.yaw} rad`);
 }
 
+/**
+ * Bölgedeki bina izlerini indirir (Microsoft Global ML Building Footprints, ODbL). Veri dünya karolarına
+ * bölünmüştür; bölgeyi içeren karo indirilir ve yalnızca bölgeye düşen izler saklanır.
+ */
+async function fetchFootprints() {
+  const { createGunzip } = await import('node:zlib');
+  const { createInterface } = await import('node:readline');
+  const { Readable } = await import('node:stream');
+  const lat = (REGION.south + REGION.north) / 2;
+  const lon = (REGION.west + REGION.east) / 2;
+  // Bing karo anahtarı, 9. düzey.
+  const level = 9;
+  const tileX = Math.floor(((lon + 180) / 360) * 2 ** level);
+  const sin = Math.sin((lat * Math.PI) / 180);
+  const tileY = Math.floor((0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * 2 ** level);
+  let quadkey = '';
+  for (let i = level; i > 0; i--) {
+    const mask = 1 << (i - 1);
+    quadkey += (tileX & mask ? 1 : 0) + (tileY & mask ? 2 : 0);
+  }
+  const links = await (await fetch(FOOTPRINT_INDEX)).text();
+  const row = links.split('\n').find((line) => line.split(',')[1] === quadkey);
+  if (!row) throw new Error(`Bina izi verisinde ${quadkey} karosu yok.`);
+  const response = await fetch(row.split(',')[2]);
+  if (!response.ok || !response.body) throw new Error(`Bina izi verisi ${response.status} döndürdü.`);
+  const PAD = 0.002;
+  const rings = [];
+  const lines = createInterface({ input: Readable.fromWeb(response.body).pipe(createGunzip()) });
+  for await (const line of lines) {
+    let ring;
+    try {
+      ring = JSON.parse(line).geometry?.coordinates?.[0];
+    } catch {
+      continue;
+    }
+    if (!ring || ring.length < 4) continue;
+    const [first, second] = ring[0];
+    if (first < REGION.west - PAD || first > REGION.east + PAD || second < REGION.south - PAD || second > REGION.north + PAD) continue;
+    // Son nokta ilkini yineler; saklanmaz. Yedi basamak santimetre düzeyidir.
+    rings.push(ring.slice(0, -1).map(([x, y]) => [Math.round(x * 1e7) / 1e7, Math.round(y * 1e7) / 1e7]));
+  }
+  mkdirSync(dirname(footprintFile), { recursive: true });
+  writeFileSync(footprintFile, JSON.stringify({ fetched: new Date().toISOString().slice(0, 10), rings }));
+  console.log(`bina izleri indirildi: ${rings.length} iz`);
+}
+
 const command = process.argv[2];
 if (command === 'fetch') await fetchRaw();
 else if (command === 'dem') await fetchDem();
+else if (command === 'footprints') await fetchFootprints();
 else if (command === 'build') build();
 else {
   console.error('Kullanım: node tools/build-map.mjs fetch | build');

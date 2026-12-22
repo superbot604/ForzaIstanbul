@@ -1,6 +1,7 @@
 import { ShapeUtils, Vector2 } from 'three';
 import { clipPolygon, type Point } from '../map/build/geometry.ts';
 import {
+  decodeCover,
   HEIGHT_CELL, HEIGHT_CELLS, TILE_SIZE, TILE_UNIT, decodeHeights, heightSampler,
   type AreaKind, type Coords, type RoadKind, type Tile,
 } from '../map/tileFormat.ts';
@@ -94,8 +95,14 @@ const ROAD_COLORS: Record<RoadKind, Color> = {
 /** Yolların boyanma sırası: önemli yol üstte kalır. */
 const ROAD_ORDER: readonly RoadKind[] = ['path', 'pedestrian', 'service', 'street', 'tertiary', 'secondary', 'primary', 'motorway'];
 
-const LAND_COLOR = hex(0xa8a294);
+const LAND_COLOR = hex(0x7b776f);
 const SEABED_COLOR = hex(0x4a5d68);
+/** Boş arazinin iki rengi: ot ve kuru toprak. */
+const OPEN_GRASS = hex(0x5c8a3a);
+const OPEN_EARTH = hex(0x7f8446);
+/** Boş araziye serpilen ağaçların ızgara aralığı (m) ve bir hücrede ağaç çıkma olasılığı. */
+const OPEN_TREE_SPACING = 13;
+const OPEN_TREE_DENSITY = 0.3;
 const PAVEMENT_COLOR = hex(0x8d8b86);
 const TUNNEL_COLOR = hex(0x1b1c1e);
 const LINE_COLOR = hex(0xd8d4c4);
@@ -628,13 +635,30 @@ function scatterTrees(out: number[], height: Sampler, area: Bounded, spacing: nu
 }
 
 /** Karonun arazi yüzeyi: her hücre iki üçgen. Deniz tabanı koyu renklidir. */
-function buildTerrain(builder: MeshBuilder, height: Sampler, originX: number, originZ: number): void {
+function buildTerrain(builder: MeshBuilder, height: Sampler, cover: Float32Array, originX: number, originZ: number): void {
   const nodes = HEIGHT_CELLS + 1;
   for (let j = 0; j < nodes; j++) {
     for (let i = 0; i < nodes; i++) {
       const x = originX + i * HEIGHT_CELL;
       const z = originZ + j * HEIGHT_CELL;
-      draped(builder, height, x, z, 0, height(x, z) < 0 ? SEABED_COLOR : LAND_COLOR);
+      if (height(x, z) < 0) {
+        draped(builder, height, x, z, 0, SEABED_COLOR);
+        continue;
+      }
+      // Boş arazi: ot ve kuru toprak, iri lekeler hâlinde. Şehir zeminine yaklaştıkça betona döner.
+      const open = cover[j * nodes + i]!;
+      const patch = 0.5 + 0.5 * Math.sin(x * 0.031 + Math.sin(z * 0.027) * 2.1) * Math.cos(z * 0.036 + Math.sin(x * 0.022) * 1.7);
+      const dry = Math.min(1, Math.max(0, patch * 0.8 + 0.4 * (cellRandom(Math.round(x / HEIGHT_CELL), Math.round(z / HEIGHT_CELL), 17) - 0.5)));
+      const wild: Color = [
+        OPEN_GRASS[0] + (OPEN_EARTH[0] - OPEN_GRASS[0]) * dry,
+        OPEN_GRASS[1] + (OPEN_EARTH[1] - OPEN_GRASS[1]) * dry,
+        OPEN_GRASS[2] + (OPEN_EARTH[2] - OPEN_GRASS[2]) * dry,
+      ];
+      draped(builder, height, x, z, 0, [
+        LAND_COLOR[0] + (wild[0] - LAND_COLOR[0]) * open,
+        LAND_COLOR[1] + (wild[1] - LAND_COLOR[1]) * open,
+        LAND_COLOR[2] + (wild[2] - LAND_COLOR[2]) * open,
+      ]);
     }
   }
   for (let j = 0; j < HEIGHT_CELLS; j++) {
@@ -662,7 +686,8 @@ export function buildTileGeometry(tile: Tile, key: string): TileGeometry {
   const height = heightSampler(tile.x, tile.z, decodeHeights(tile.h));
 
   const terrain = new MeshBuilder();
-  buildTerrain(terrain, height, originX, originZ);
+  const cover = decodeCover(tile.g);
+  buildTerrain(terrain, height, cover, originX, originZ);
 
   // Fizik motoru yükseklikleri sütun sütun bekler: dizin = sütun (x) · (hücre + 1) + satır (z).
   const nodes = HEIGHT_CELLS + 1;
@@ -790,6 +815,17 @@ export function buildTileGeometry(tile: Tile, key: string): TileGeometry {
     if (area.k === 'forest') scatterTrees(trees, height, bounded(toWorld(area.p, originX, originZ)), FOREST_SPACING, 0.85, free);
     else if (area.k === 'park') scatterTrees(trees, height, bounded(toWorld(area.p, originX, originZ)), PARK_SPACING, 0.6, free);
   }
+
+  // Boş arazide seyrek ağaçlar: yalnızca tümüyle açık zeminde ve yeşil alanların dışında (orada zaten var).
+  const greens = tile.areas.filter((area) => area.k === 'forest' || area.k === 'park').map((area) => bounded(toWorld(area.p, originX, originZ)));
+  const coverAt = (x: number, z: number) => {
+    const i = Math.min(HEIGHT_CELLS, Math.max(0, Math.round((x - originX) / HEIGHT_CELL)));
+    const j = Math.min(HEIGHT_CELLS, Math.max(0, Math.round((z - originZ) / HEIGHT_CELL)));
+    return cover[j * (HEIGHT_CELLS + 1) + i]!;
+  };
+  const wholeTile = bounded([originX, originZ, originX + TILE_SIZE, originZ, originX + TILE_SIZE, originZ + TILE_SIZE, originX, originZ + TILE_SIZE]);
+  scatterTrees(trees, height, wholeTile, OPEN_TREE_SPACING, OPEN_TREE_DENSITY, (x, z) =>
+    coverAt(x, z) > 0.8 && free(x, z) && !greens.some((green) => within(green, x, z) && insideRing(green.ring, x, z)));
 
   return {
     key,

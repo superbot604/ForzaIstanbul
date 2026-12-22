@@ -4,6 +4,8 @@ import {
 } from '../tileFormat.ts';
 import { bridgeDecks, lowerUnderDecks, type BridgeDeck } from './bridges.ts';
 import { fitRoadsToBuildings } from './clearance.ts';
+import { addFootprints } from './footprints.ts';
+import { buildCoverGrid, encodeCover } from './groundCover.ts';
 import { buildEvents, type EventPlan } from './events.ts';
 import { EVENT_FORMAT_VERSION, OVERVIEW_UNIT, type EventFile, type RoadOverview } from '../eventFormat.ts';
 import { seaPolygons } from './coastline.ts';
@@ -25,6 +27,8 @@ export interface BuildOptions {
   /** Bölgenin dünya koordinatlarındaki sınırı (m). */
   region: Rect;
   dataDate: string;
+  /** OpenStreetMap'te eksik binaları tamamlayan izler, dünya koordinatında halkalar. */
+  footprints?: readonly (readonly Point[])[];
   /** Başlangıç için tercih edilen cadde adı. */
   spawnRoad?: string;
   /** Ham yükseklik verisi. Verilmezse zemin düz kalır. */
@@ -98,7 +102,10 @@ export function buildTiles(source: MapFeatures, options: BuildOptions): BuiltMap
   const { region } = options;
   // Yollar duvarlara sığdırılır, yolun üstünde duran binalar ayıklanır; sonraki her adım bunu kullanır.
   const fitted = fitRoadsToBuildings(source.roads, source.buildings);
-  const features: MapFeatures = { ...source, roads: fitted.roads, buildings: fitted.buildings };
+  // Eksik binalar yollar sığdırıldıktan sonra eklenir: kaba izler yolu daraltamaz, yola taşan iz alınmaz.
+  const seaAreas = seaPolygons(source.coastlines, region).map((ring) => ({ kind: 'sea' as const, ring }));
+  const filled = addFootprints(fitted.buildings, options.footprints ?? [], [...source.areas, ...seaAreas], fitted.roads);
+  const features: MapFeatures = { ...source, roads: fitted.roads, buildings: filled.buildings };
   const minX = tileIndex(region.minX);
   const minZ = tileIndex(region.minZ);
   const maxX = tileIndex(region.maxX - 1e-6);
@@ -106,6 +113,7 @@ export function buildTiles(source: MapFeatures, options: BuildOptions): BuiltMap
 
   const sea = seaPolygons(features.coastlines, region);
   const tileRange = { minX, minZ, maxX, maxZ };
+  const cover = buildCoverGrid(features.roads, features.buildings, tileRange);
   // Yükseklik: ham veri yumuşatılır, yollara oturtulur, deniz ve kıyı düzeltilir.
   const DEM_SMOOTHING = 18;
   let heights: HeightGrid = options.dem
@@ -145,6 +153,7 @@ export function buildTiles(source: MapFeatures, options: BuildOptions): BuiltMap
       const tile: Tile = {
         v: TILE_FORMAT_VERSION, x: tx, z: tz,
         h: encodeHeights(tileHeights(heights, tx, tz)),
+        g: encodeCover(cover.tile(tx, tz)),
         roads: [], buildings: [], areas: [], barriers: [],
       };
 

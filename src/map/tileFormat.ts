@@ -6,7 +6,7 @@
 export const TILE_SIZE = 256; // metre
 /** Karo koordinatlarının birimi: 1 birim = 0,1 m. */
 export const TILE_UNIT = 0.1;
-export const TILE_FORMAT_VERSION = 3;
+export const TILE_FORMAT_VERSION = 4;
 
 /** Yükseklik ızgarasının hücre boyu (m). */
 export const HEIGHT_CELL = 4;
@@ -77,6 +77,11 @@ export interface Tile {
    * Düğüm (i, j) karo köşesine göre `(i - HEIGHT_MARGIN) * HEIGHT_CELL` metrededir.
    */
   h: number[];
+  /**
+   * Zemin örtüsü: karonun `(HEIGHT_CELLS + 1)²` düğümünde açıklık (0 şehir zemini, 9 boş arazi),
+   * satır satır ve [değer, adet] çiftleriyle kısaltılmış. Yoksa bütün zemin şehir zeminidir.
+   */
+  g?: number[];
   roads: TileRoad[];
   buildings: TileBuilding[];
   areas: TileArea[];
@@ -153,4 +158,17 @@ export function heightSampler(tileX: number, tileZ: number, heights: Float32Arra
     const bottom = heights[row + HEIGHT_NODES]! * (1 - fx) + heights[row + HEIGHT_NODES + 1]! * fx;
     return top * (1 - fz) + bottom * fz;
   };
+}
+
+/** Zemin örtüsünü açar: her düğüm için 0 ile 1 arasında açıklık. */
+export function decodeCover(encoded: readonly number[] | undefined): Float32Array {
+  const nodes = HEIGHT_CELLS + 1;
+  const out = new Float32Array(nodes * nodes);
+  if (!encoded) return out;
+  let at = 0;
+  for (let i = 0; i + 1 < encoded.length; i += 2) {
+    const value = encoded[i]! / 9;
+    for (let k = 0; k < encoded[i + 1]! && at < out.length; k++) out[at++] = value;
+  }
+  return out;
 }

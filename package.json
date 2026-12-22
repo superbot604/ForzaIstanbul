@@ -13,6 +13,7 @@
     "smoke": "node tools/smoke.mjs",
     "map:fetch": "node tools/build-map.mjs fetch",
     "map:dem": "node tools/build-map.mjs dem",
+    "map:footprints": "node tools/build-map.mjs footprints",
     "map:build": "node tools/build-map.mjs build"
   },
   "dependencies": {
