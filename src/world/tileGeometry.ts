@@ -643,6 +643,9 @@ function addDeck(builder: MeshBuilder, source: readonly number[], elevations: re
     for (let i = 0; i + 1 < count; i++) {
       const piece = [edge[i * 2]!, edge[i * 2 + 1]!, edge[i * 2 + 2]!, edge[i * 2 + 3]!];
       if (joins((piece[0]! + piece[2]!) / 2, (piece[1]! + piece[3]!) / 2)) continue;
+      // Tabliye zemindeki bir yolu hemzemin kesiyorsa korkuluk yolu kapatmaz.
+      const mx = (piece[0]! + piece[2]!) / 2, mz = (piece[1]! + piece[3]!) / 2;
+      if (Math.abs((tops[i]! + tops[i + 1]!) / 2 - context.ground(mx, mz)) < 1.2 && context.groundRoads.some((road) => distanceToLine(road.line, mx, mz) < road.half)) continue;
       const low = [bottoms[i]!, bottoms[i + 1]!];
       const high = [tops[i]! + RAILING_HEIGHT, tops[i + 1]! + RAILING_HEIGHT];
       const back = [piece[2]!, piece[3]!, piece[0]!, piece[1]!];
