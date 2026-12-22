@@ -14,12 +14,14 @@ export interface QualitySettings {
   surfaceDetail: boolean;
   /** Dalgalı, yansımalı deniz. */
   water: boolean;
+  /** Şehirde aynı anda dolaşan sivil araç sayısı. */
+  traffic: number;
 }
 
 export const QUALITY: Record<Quality, QualitySettings> = {
-  low: { label: 'Düşük', maxPixelRatio: 1, bloom: false, ambientOcclusion: false, surfaceDetail: false, water: false },
-  medium: { label: 'Orta', maxPixelRatio: 1.5, bloom: true, ambientOcclusion: false, surfaceDetail: true, water: true },
-  high: { label: 'Yüksek', maxPixelRatio: 2, bloom: true, ambientOcclusion: true, surfaceDetail: true, water: true },
+  low: { label: 'Düşük', maxPixelRatio: 1, bloom: false, ambientOcclusion: false, surfaceDetail: false, water: false, traffic: 8 },
+  medium: { label: 'Orta', maxPixelRatio: 1.5, bloom: true, ambientOcclusion: false, surfaceDetail: true, water: true, traffic: 14 },
+  high: { label: 'Yüksek', maxPixelRatio: 2, bloom: true, ambientOcclusion: true, surfaceDetail: true, water: true, traffic: 18 },
 };
 
 export function isQuality(value: unknown): value is Quality {
