@@ -22,8 +22,8 @@ describe('garaj', () => {
     expect(engine.brakeForce).toBe(DEFAULT_TUNING.brakeForce);
 
     const tires = applyUpgrades(DEFAULT_TUNING, { engine: 0, tires: 3, brakes: 0 });
-    expect(tires.frictionSlipFront).toBeCloseTo(DEFAULT_TUNING.frictionSlipFront * 1.18);
-    expect(tires.frictionSlipRear).toBeCloseTo(DEFAULT_TUNING.frictionSlipRear * 1.18);
+    expect(tires.gripFront).toBeCloseTo(DEFAULT_TUNING.gripFront * 1.18);
+    expect(tires.gripRear).toBeCloseTo(DEFAULT_TUNING.gripRear * 1.18);
     expect(tires.engineForce).toBe(DEFAULT_TUNING.engineForce);
 
     const brakes = applyUpgrades(DEFAULT_TUNING, { engine: 0, tires: 0, brakes: 1 });

@@ -39,8 +39,8 @@ export function applyUpgrades(base: VehicleTuning, levels: UpgradeLevels): Vehic
     ...base,
     engineForce: base.engineForce * (1 + 0.08 * levels.engine),
     topSpeed: base.topSpeed * (1 + 0.04 * levels.engine),
-    frictionSlipFront: base.frictionSlipFront * grip,
-    frictionSlipRear: base.frictionSlipRear * grip,
+    gripFront: base.gripFront * grip,
+    gripRear: base.gripRear * grip,
     brakeForce: base.brakeForce * (1 + 0.12 * levels.brakes),
   };
 }
