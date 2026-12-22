@@ -81,6 +81,9 @@ Bu depo tek bir oyun içerir: İstanbul'da geçen, tarayıcıda çalışan açı
 - Sokak lambaları karo geometrisinde yol boyunca dizilir (`lamps`) ve `src/world/lampMesh.ts` ile örneklenmiş ağ olarak
   çizilir. Gerçek ışık kaynağı değildirler: başlık ışır, zemine eklemeli bir ışık havuzu boyanır; ikisi de
   `nightLevel` ile açılır. Çarpışmaları yoktur.
+- Trafik ışıkları, otobüs durakları ve yaya geçidi levhaları derlemede yerleştirilir (`src/map/build/props.ts`, karoda `p`):
+  ışık ve durak OpenStreetMap noktalarından, levha yaya geçitlerinden gelir; yolun ya da binanın üstüne düşen konmaz.
+  `src/world/propMesh.ts` tür başına örneklenmiş ağ çizer; ışıklar saate göre döner, oyun kuralı değildir. Çarpışmaları yoktur.
 - Fotoğraf dokuları `public/assets/textures/<ad>/{diff,nor,rough}.jpg` altındadır ve `SURFACES` tablosuna
   (ölçü ve ortalama renk) yazılır. Doku rengi ortalamasına bölünüp çarpan olarak kullanılır: yüzeyin rengi
   tepe noktası renginden gelir. Yatay yüzeyler dünya eksenlerinde örneklenir, doku koordinatı gerekmez.

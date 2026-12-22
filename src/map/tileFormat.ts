@@ -6,7 +6,7 @@
 export const TILE_SIZE = 256; // metre
 /** Karo koordinatlarının birimi: 1 birim = 0,1 m. */
 export const TILE_UNIT = 0.1;
-export const TILE_FORMAT_VERSION = 5;
+export const TILE_FORMAT_VERSION = 6;
 
 /** Yükseklik ızgarasının hücre boyu (m). */
 export const HEIGHT_CELL = 4;
@@ -89,6 +89,11 @@ export interface Tile {
    * (yüzde bir radyan), yol genişliği ve kavşağa uzaklık (desimetre).
    */
   c?: number[];
+  /**
+   * Sokak donanımı, `PROP_STRIDE` sayılık kayıtlar: x, z (karo birimi), ön yüzün yönü (yüzde bir radyan)
+   * ve tür (0 trafik ışığı, 1 otobüs durağı, 2 yaya geçidi levhası).
+   */
+  p?: number[];
   roads: TileRoad[];
   buildings: TileBuilding[];
   areas: TileArea[];
@@ -96,6 +101,7 @@ export interface Tile {
 }
 
 export const CROSSING_STRIDE = 5;
+export const PROP_STRIDE = 4;
 
 export interface MapManifest {
   v: number;
