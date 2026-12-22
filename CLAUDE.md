@@ -54,6 +54,10 @@ Bu depo tek bir oyun içerir: İstanbul'da geçen, tarayıcıda çalışan açı
   yolun iki yanında birer şerittir. Derleme, yolun kenarından 6 m öteye kadar zemini yolun düzeyine çeker.
 - Yükseklik tek kaynaktan okunur: karodaki `h` ızgarası (`heightSampler`). Çizim ve fizik zemini aynı
   ızgaradan kurulur; yeni bir nesne zemine `heightSampler` ile oturtulur, elle yükseklik yazılmaz.
+- Köprünün altından geçen yol: yükseklik verisi ikisini ayıramaz. Derleme kesişmeleri bulur (`findUnderpasses`),
+  tabliyeyi yükseltir (`raiseOverRoads`), yetmezse alttaki yolu yarmaya alır (`cutUnderpasses`); sayılar `UNDERPASS`
+  tablosundadır. Payı kalmayan kesişme bir etkinlik rotasındaysa derleme durur.
+- Cepheler her kalite ayarında pencerelidir; Düşük ayar yalnızca fotoğraf dokularını ve efektleri kapatır.
 - Köprü tabliyesi araziye serilmez: yüksekliği yol kaydındaki `e` alanından okunur (`heightAlongLine`),
   derinlik yazan yapı ağına (`structures`) eklenir ve çarpışma ağına girer. Bina ağında yalnızca binalar
   durur; cephe deseni `uv` özniteliğinden okunur (`u` pencere aralığı, `v` çatıdan aşağı kat).

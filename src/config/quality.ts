@@ -10,7 +10,7 @@ export interface QualitySettings {
   bloom: boolean;
   /** Köşe ve aralıkları karartan ortam gölgelemesi. */
   ambientOcclusion: boolean;
-  /** Yüzey ayrıntısı: pencereli cepheler ve zemin dokusu. */
+  /** Yüzey ayrıntısı: fotoğraf dokuları (sıva, asfalt, zemin). Pencere deseni her ayarda çizilir. */
   surfaceDetail: boolean;
   /** Dalgalı, yansımalı deniz. */
   water: boolean;
