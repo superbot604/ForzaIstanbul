@@ -19,7 +19,16 @@ const FOOTPRINT_INDEX = 'https://minedbuildings.z5.web.core.windows.net/global-b
 // Copernicus GLO-30 yükseklik modeli (30 m), bulut için düzenlenmiş GeoTIFF.
 const DEM_URL =
   'https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N41_00_E029_00_DEM/Copernicus_DSM_COG_10_N41_00_E029_00_DEM.tif';
+const wideDemFile = join(root, 'data', 'backdrop', 'dem.json');
+const wideFootprintFile = join(root, 'data', 'backdrop', 'footprints.json');
+const bridgeFile = join(root, 'data', 'backdrop', 'bridge.json');
 const outDir = join(root, 'public', 'map');
+/** Arka planın (uzak arazi, siluet) bölge merkezinden her yöne uzandığı yarıçap, derece olarak. */
+const WIDE = { lon: 0.056, lat: 0.043 };
+/** Bölge sınırına bu kadar yakın (derece) izlerin hepsi alınır; ötesi seyreltilir. */
+const WIDE_NEAR = 0.012;
+/** Boğaz Köprüsü'nün OpenStreetMap'teki yolunu içeren küçük pencere. */
+const BRIDGE_BBOX = '29.0290,41.0440,29.0400,41.0510';
 
 /** Pilot bölge: Beşiktaş–Ortaköy sahil hattı. */
 const REGION = {
@@ -73,6 +82,7 @@ async function fetchRaw() {
   writeFileSync(join(rawDir, 'fetched.txt'), new Date().toISOString().slice(0, 10));
   await fetchDem();
   await fetchFootprints();
+  await fetchBackdrop();
 }
 
 /** Bölgeyi payıyla kaplayan yükseklik penceresini indirir; dosyanın yalnızca gereken kısmı okunur. */
@@ -150,7 +160,17 @@ function build() {
     if (error.code !== 'ENOENT') throw error;
     console.warn('Bina izi verisi yok; yalnızca OpenStreetMap binaları derlenecek. `npm run map:footprints` indirir.');
   }
-  const { manifest, tiles, events, overview } = buildTiles(features, {
+  const backdrop = { footprints: [], bridge: [] };
+  try {
+    backdrop.dem = JSON.parse(readFileSync(wideDemFile, 'utf8'));
+    backdrop.footprints = JSON.parse(readFileSync(wideFootprintFile, 'utf8')).rings.map((ring) => ring.map(([lon, lat]) => projection.toWorld(lat, lon)));
+    backdrop.bridge = JSON.parse(readFileSync(bridgeFile, 'utf8')).line.map(([lon, lat]) => projection.toWorld(lat, lon));
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    console.warn('Arka plan verisi eksik; ufuk boş derlenecek. `npm run map:footprints` ve `npm run map:backdrop` indirir.');
+  }
+  const { manifest, tiles, events, overview, backdrop: backdropFile } = buildTiles(features, {
+    backdrop,
     events: EVENTS,
     footprints,
     name: REGION.name,
@@ -172,6 +192,9 @@ function build() {
   writeFileSync(join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 1) + '\n');
   writeFileSync(join(outDir, 'events.json'), JSON.stringify(events));
   writeFileSync(join(outDir, 'roads.json'), JSON.stringify(overview));
+  const backdropText = JSON.stringify(backdropFile);
+  writeFileSync(join(outDir, 'backdrop.json'), backdropText);
+  console.log(`arka plan: ${backdropFile.boxes.length / 7} kutu, ${(backdropText.length / 1024).toFixed(0)} kB`);
   for (const event of events.events) {
     console.log(
       event.kind === 'speed'
@@ -186,6 +209,61 @@ function build() {
       `${count((t) => t.buildings)} bina, ${count((t) => t.areas)} alan, ${count((t) => t.barriers)} bariyer`,
   );
   console.log(`başlangıç: x ${manifest.spawn.x}, y ${manifest.spawn.y}, z ${manifest.spawn.z}, yön ${manifest.spawn.yaw} rad`);
+}
+
+/**
+ * Arka plan için geniş bir yükseklik penceresi ve Boğaz Köprüsü'nün ekseni. Pencere 29. boylamın iki
+ * yanına düştüğü için iki yükseklik karosundan okunur ve tek ızgarada birleştirilir.
+ */
+async function fetchBackdrop() {
+  const { fromUrl } = await import('geotiff');
+  const lat = (REGION.south + REGION.north) / 2;
+  const lon = (REGION.west + REGION.east) / 2;
+  const box = { west: lon - WIDE.lon, east: lon + WIDE.lon, south: lat - WIDE.lat, north: lat + WIDE.lat };
+  // Saniye çözünürlüğünde hedef ızgara; ilk satır kuzeydedir.
+  const step = 1 / 3600;
+  const width = Math.round((box.east - box.west) / step) + 1;
+  const height = Math.round((box.north - box.south) / step) + 1;
+  const data = new Array(width * height).fill(0);
+  for (let tileLon = Math.floor(box.west); tileLon <= Math.floor(box.east); tileLon++) {
+    const name = `Copernicus_DSM_COG_10_N${String(Math.floor(lat)).padStart(2, '0')}_00_E${String(tileLon).padStart(3, '0')}_00_DEM`;
+    const image = await (await fromUrl(`https://copernicus-dem-30m.s3.amazonaws.com/${name}/${name}.tif`)).getImage();
+    const [west, south, east, north] = image.getBoundingBox();
+    const columns = image.getWidth();
+    const rows = image.getHeight();
+    const column = (value) => Math.min(columns, Math.max(0, Math.floor(((value - west) / (east - west)) * columns)));
+    const row = (value) => Math.min(rows, Math.max(0, Math.floor(((north - value) / (north - south)) * rows)));
+    const window = [column(box.west), row(box.north), column(box.east) + 1, row(box.south) + 1];
+    if (window[2] <= window[0]) continue;
+    const raster = await image.readRasters({ window });
+    const values = raster[0];
+    for (let j = 0; j < height; j++) {
+      const sourceRow = Math.floor(((north - (box.north - j * step)) / (north - south)) * rows) - window[1];
+      if (sourceRow < 0 || sourceRow >= raster.height) continue;
+      for (let i = 0; i < width; i++) {
+        const pointLon = box.west + i * step;
+        if (pointLon < west || pointLon >= east) continue;
+        const sourceColumn = Math.floor(((pointLon - west) / (east - west)) * columns) - window[0];
+        if (sourceColumn < 0 || sourceColumn >= raster.width) continue;
+        data[j * width + i] = Math.round(values[sourceRow * raster.width + sourceColumn] * 10) / 10;
+      }
+    }
+  }
+  mkdirSync(dirname(wideDemFile), { recursive: true });
+  writeFileSync(wideDemFile, JSON.stringify({ ...box, east: box.west + (width - 1) * step, south: box.north - (height - 1) * step, width, height, data }));
+  console.log(`arka plan yüksekliği indirildi: ${width} × ${height} nokta`);
+
+  const response = await fetch(`https://api.openstreetmap.org/api/0.6/map.json?bbox=${BRIDGE_BBOX}`, {
+    headers: { 'User-Agent': 'map-tile-builder/0.1' },
+  });
+  if (!response.ok) throw new Error(`OpenStreetMap ${response.status} döndürdü (köprü)`);
+  const { elements } = await response.json();
+  const nodes = new Map(elements.filter((element) => element.type === 'node').map((node) => [node.id, node]));
+  const way = elements.find((element) => element.type === 'way' && element.tags?.['bridge:structure'] === 'suspension');
+  if (!way) throw new Error('Köprü yolu bulunamadı.');
+  const line = way.nodes.map((id) => nodes.get(id)).filter(Boolean).map((node) => [node.lon, node.lat]);
+  writeFileSync(bridgeFile, JSON.stringify({ name: way.tags.name, line }));
+  console.log(`köprü ekseni indirildi: ${way.tags.name}, ${line.length} nokta`);
 }
 
 /**
@@ -215,6 +293,10 @@ async function fetchFootprints() {
   if (!response.ok || !response.body) throw new Error(`Bina izi verisi ${response.status} döndürdü.`);
   const PAD = 0.002;
   const rings = [];
+  const wide = [];
+  let wideCount = 0;
+  const centerLat = (REGION.south + REGION.north) / 2;
+  const centerLon = (REGION.west + REGION.east) / 2;
   const lines = createInterface({ input: Readable.fromWeb(response.body).pipe(createGunzip()) });
   for await (const line of lines) {
     let ring;
@@ -225,10 +307,20 @@ async function fetchFootprints() {
     }
     if (!ring || ring.length < 4) continue;
     const [first, second] = ring[0];
-    if (first < REGION.west - PAD || first > REGION.east + PAD || second < REGION.south - PAD || second > REGION.north + PAD) continue;
+    if (Math.abs(first - centerLon) > WIDE.lon || Math.abs(second - centerLat) > WIDE.lat) continue;
     // Son nokta ilkini yineler; saklanmaz. Yedi basamak santimetre düzeyidir.
-    rings.push(ring.slice(0, -1).map(([x, y]) => [Math.round(x * 1e7) / 1e7, Math.round(y * 1e7) / 1e7]));
+    const rounded = ring.slice(0, -1).map(([x, y]) => [Math.round(x * 1e7) / 1e7, Math.round(y * 1e7) / 1e7]);
+    const inside = first >= REGION.west && first <= REGION.east && second >= REGION.south && second <= REGION.north;
+    if (!(first < REGION.west - PAD || first > REGION.east + PAD || second < REGION.south - PAD || second > REGION.north + PAD)) rings.push(rounded);
+    if (inside) continue;
+    // Arka plan: bölgenin yakın çevresi eksiksiz, uzağı seyreltilmiş (her üç izden biri) alınır.
+    const near =
+      first > REGION.west - WIDE_NEAR && first < REGION.east + WIDE_NEAR && second > REGION.south - WIDE_NEAR && second < REGION.north + WIDE_NEAR;
+    if (near || wideCount++ % 3 === 0) wide.push(rounded);
   }
+  mkdirSync(dirname(wideFootprintFile), { recursive: true });
+  writeFileSync(wideFootprintFile, JSON.stringify({ rings: wide }));
+  console.log(`arka plan izleri: ${wide.length} iz`);
   mkdirSync(dirname(footprintFile), { recursive: true });
   writeFileSync(footprintFile, JSON.stringify({ fetched: new Date().toISOString().slice(0, 10), rings }));
   console.log(`bina izleri indirildi: ${rings.length} iz`);
@@ -238,6 +330,7 @@ const command = process.argv[2];
 if (command === 'fetch') await fetchRaw();
 else if (command === 'dem') await fetchDem();
 else if (command === 'footprints') await fetchFootprints();
+else if (command === 'backdrop') await fetchBackdrop();
 else if (command === 'build') build();
 else {
   console.error('Kullanım: node tools/build-map.mjs fetch | build');

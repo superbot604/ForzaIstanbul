@@ -6,6 +6,8 @@ import { RAPIER } from '../physics/world';
 import { FIXED_STEP } from '../core/loop';
 import { createCityMaterials, loadSurfaceTextures, nightLevel, type CityMaterials } from './cityMaterials';
 import { createEnvironment } from './environment';
+import { createBackdrop, roadBarriers, ROAD_BARRIER, type Backdrop } from './backdrop';
+import type { BackdropFile } from '../map/backdropFormat.ts';
 import { nearestRecoveryPoint } from './roadRecovery.ts';
 import type { MeshData, TileGeometry } from './tileGeometry.ts';
 import { staleTiles, wantedTiles, type TileRef } from './tileSelection.ts';
@@ -19,6 +21,9 @@ const LOAD_RADIUS = 3;
 const UNLOAD_RADIUS = 4;
 /** Aynı anda işçide bekleyen en çok karo. */
 const MAX_PENDING = 3;
+/** Pusun başladığı ve her şeyi örttüğü uzaklık (m). Karşı kıyı ve köprü pusun içinden seçilir. */
+const FOG_NEAR = 260;
+const FOG_FAR = 4400;
 /** Bölge sınırındaki görünmez duvarın yüksekliği (m). */
 const BOUNDARY_HEIGHT = 400;
 
@@ -63,21 +68,7 @@ export async function createCityWorld(physics: RAPIER.World): Promise<GameWorld>
   const available = new Set(manifest.tiles);
 
   const scene = new THREE.Scene();
-  const environment = createEnvironment(scene, { shadowDistance: 320, fogNear: 220, fogFar: 760 });
-
-  // Bölgenin dört yanına görünmez duvar: araç haritanın dışına, zeminsiz boşluğa çıkamaz.
-  const minX = manifest.minX * TILE_SIZE;
-  const maxX = (manifest.maxX + 1) * TILE_SIZE;
-  const minZ = manifest.minZ * TILE_SIZE;
-  const maxZ = (manifest.maxZ + 1) * TILE_SIZE;
-  const centerX = (minX + maxX) / 2;
-  const centerZ = (minZ + maxZ) / 2;
-  const wall = (halfX: number, halfZ: number, x: number, z: number) =>
-    physics.createCollider(RAPIER.ColliderDesc.cuboid(halfX, BOUNDARY_HEIGHT, halfZ).setTranslation(x, 0, z).setFriction(0));
-  wall((maxX - minX) / 2 + 2, 1, centerX, minZ + 1);
-  wall((maxX - minX) / 2 + 2, 1, centerX, maxZ - 1);
-  wall(1, (maxZ - minZ) / 2 + 2, minX + 1, centerZ);
-  wall(1, (maxZ - minZ) / 2 + 2, maxX - 1, centerZ);
+  const environment = createEnvironment(scene, { shadowDistance: 320, fogNear: FOG_NEAR, fogFar: FOG_FAR });
 
   // İki malzeme takımı: ayrıntılı (pencere deseni, zemin dokusu) ve yalın. Kalite ayarı seçer.
   // Kalite ayarına göre malzeme takımı; aynı seçenekler aynı takımı paylaşır.
@@ -91,6 +82,42 @@ export async function createCityWorld(physics: RAPIER.World): Promise<GameWorld>
     return set;
   };
   let materials: CityMaterials = materialsFor('high');
+  // Arka plan (uzak arazi, siluet, köprü) tek dosyadır; yoksa ufuk boş kalır ama oyun çalışır.
+  let backdropFile: BackdropFile | null = null;
+  try {
+    const backdropResponse = await fetch(new URL('backdrop.json', mapUrl));
+    if (backdropResponse.ok) backdropFile = (await backdropResponse.json()) as BackdropFile;
+  } catch (error) {
+    console.warn('Arka plan yüklenemedi.', error);
+  }
+  const backdrop: Backdrop | null = backdropFile ? createBackdrop(scene, backdropFile, materials.sea) : null;
+  // Bölgenin dört yanına görünmez duvar: araç yalnızca verisi olan bölgede dolaşır. Sınır arka plan
+  // dosyasından okunur; yoksa karo ızgarasının kenarı kullanılır.
+  const edge = backdropFile?.region;
+  const minX = edge?.minX ?? manifest.minX * TILE_SIZE;
+  const maxX = edge?.maxX ?? (manifest.maxX + 1) * TILE_SIZE;
+  const minZ = edge?.minZ ?? manifest.minZ * TILE_SIZE;
+  const maxZ = edge?.maxZ ?? (manifest.maxZ + 1) * TILE_SIZE;
+  const centerX = (minX + maxX) / 2;
+  const centerZ = (minZ + maxZ) / 2;
+  const wall = (halfX: number, halfZ: number, x: number, z: number) =>
+    physics.createCollider(RAPIER.ColliderDesc.cuboid(halfX, BOUNDARY_HEIGHT, halfZ).setTranslation(x, 0, z).setFriction(0));
+  wall((maxX - minX) / 2 + 2, 1, centerX, minZ - 1);
+  wall((maxX - minX) / 2 + 2, 1, centerX, maxZ + 1);
+  wall(1, (maxZ - minZ) / 2 + 2, minX - 1, centerZ);
+  wall(1, (maxZ - minZ) / 2 + 2, maxX + 1, centerZ);
+  // Yolların sınırı kestiği yerde görünen bariyer durur; araç ona çarpar.
+  if (backdropFile) {
+    for (const barrier of roadBarriers(backdropFile)) {
+      physics.createCollider(
+        RAPIER.ColliderDesc.cuboid(barrier.length / 2, ROAD_BARRIER.height, ROAD_BARRIER.thickness / 2)
+          .setTranslation(barrier.x, barrier.y + ROAD_BARRIER.height, barrier.z)
+          .setRotation({ x: 0, y: Math.sin(barrier.yaw / 2), z: 0, w: Math.cos(barrier.yaw / 2) })
+          .setFriction(0.3),
+      );
+    }
+  }
+
   const treeGeometry = createTreeGeometry();
   const treeMaterial = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 });
 
@@ -153,6 +180,7 @@ export async function createCityWorld(physics: RAPIER.World): Promise<GameWorld>
       );
     }
     loaded.set(ref.key, { ...ref, recovery: geometry.recovery, objects, colliders });
+    backdrop?.setTileLoaded(ref.key, true);
   }
 
   function detach(tile: LoadedTile): void {
@@ -164,6 +192,7 @@ export async function createCityWorld(physics: RAPIER.World): Promise<GameWorld>
     }
     for (const collider of tile.colliders) physics.removeCollider(collider, false);
     loaded.delete(tile.key);
+    backdrop?.setTileLoaded(tile.key, false);
   }
 
   function stream(x: number, z: number, heading: { x: number; z: number }): void {
@@ -213,6 +242,7 @@ export async function createCityWorld(physics: RAPIER.World): Promise<GameWorld>
     day: { clock: environment.clock, state: environment.state },
     setQuality(quality: Quality) {
       materials = materialsFor(quality);
+      backdrop?.setSeaMaterial(materials.sea);
       for (const tile of loaded.values()) {
         for (const object of tile.objects) {
           const slot = object.userData.slot as MaterialSlot | undefined;

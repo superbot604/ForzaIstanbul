@@ -267,7 +267,7 @@ async function start(): Promise<void> {
   });
   window.addEventListener('pointerdown', () => audio.unlock());
 
-  const camera = new THREE.PerspectiveCamera(55, 1, 0.3, 2000);
+  const camera = new THREE.PerspectiveCamera(55, 1, 0.3, 9000);
   const chase = new ChaseCamera(camera);
   const input = new InputSource();
   const speedValue = document.getElementById('speed-value');

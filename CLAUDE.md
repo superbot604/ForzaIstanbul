@@ -35,6 +35,11 @@ Bu depo tek bir oyun içerir: İstanbul'da geçen, tarayıcıda çalışan açı
   `npm run map:footprints`). Elle çizilmiş bina ve yol önceliklidir: çakışan iz alınmaz, yola taşan iz küçültülür.
 - Boş arazi beton değildir: derleme her karoya zemin örtüsü yazar (`g`, `src/map/build/groundCover.ts`);
   yapıya ve yola uzak zemin ot ve toprak olur, üstüne seyrek ağaç serpilir.
+- Arka plan (`public/map/backdrop.json`, biçim `src/map/backdropFormat.ts`) derlemede üretilir
+  (`src/map/build/backdrop.ts`): bölgenin çevresindeki kaba arazi, bina kutuları, asma köprünün ekseni ve
+  yolların bölgeden çıktığı yerler. `src/world/backdrop.ts` bunları çizer; çarpışmaları yoktur. Bölge içindeki
+  kutular karosu yüklenince gizlenir. Aracın sınırı bölgenin kenarıdır; yol çıkışlarında bariyer durur.
+  Ham verisi `npm run map:backdrop` ve `npm run map:footprints` ile iner (`data/backdrop/`).
 - Zemin katmanları (alan, kaldırım, yol) araziye serilir ve derinlik yazmadan, `renderOrder` sırasıyla boyanır.
 - Yükseklik tek kaynaktan okunur: karodaki `h` ızgarası (`heightSampler`). Çizim ve fizik zemini aynı
   ızgaradan kurulur; yeni bir nesne zemine `heightSampler` ile oturtulur, elle yükseklik yazılmaz.

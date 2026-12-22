@@ -6,6 +6,8 @@ import { bridgeDecks, lowerUnderDecks, type BridgeDeck } from './bridges.ts';
 import { fitRoadsToBuildings } from './clearance.ts';
 import { addFootprints } from './footprints.ts';
 import { buildCoverGrid, encodeCover } from './groundCover.ts';
+import { boundaryCrossings, buildBackdrop, footprintsOverTiles, type RoadExit } from './backdrop.ts';
+import type { BackdropFile } from '../backdropFormat.ts';
 import { buildEvents, type EventPlan } from './events.ts';
 import { EVENT_FORMAT_VERSION, OVERVIEW_UNIT, type EventFile, type RoadOverview } from '../eventFormat.ts';
 import { seaPolygons } from './coastline.ts';
@@ -27,6 +29,8 @@ export interface BuildOptions {
   /** Bölgenin dünya koordinatlarındaki sınırı (m). */
   region: Rect;
   dataDate: string;
+  /** Arka plan için geniş yükseklik verisi, bölge dışı bina izleri ve köprü ekseni (dünya koordinatında). */
+  backdrop?: { dem?: DemGrid; footprints: readonly (readonly Point[])[]; bridge: readonly Point[] };
   /** OpenStreetMap'te eksik binaları tamamlayan izler, dünya koordinatında halkalar. */
   footprints?: readonly (readonly Point[])[];
   /** Başlangıç için tercih edilen cadde adı. */
@@ -44,6 +48,8 @@ export interface BuiltMap {
   events: EventFile;
   /** Küçük harita için bütün araç yolları. */
   overview: RoadOverview;
+  /** Uzak arazi, şehir silueti ve köprü. */
+  backdrop: BackdropFile;
 }
 
 const QUAY_HEIGHT = 0.9;
@@ -113,7 +119,9 @@ export function buildTiles(source: MapFeatures, options: BuildOptions): BuiltMap
 
   const sea = seaPolygons(features.coastlines, region);
   const tileRange = { minX, minZ, maxX, maxZ };
-  const cover = buildCoverGrid(features.roads, features.buildings, tileRange);
+  // Bölge dışında kalan ama karoların üstüne düşen izler de şehir zeminidir: altlarında ot bitmez.
+  const outside = footprintsOverTiles(options.backdrop?.footprints ?? [], tileRange);
+  const cover = buildCoverGrid(features.roads, [...features.buildings, ...outside], tileRange);
   // Yükseklik: ham veri yumuşatılır, yollara oturtulur, deniz ve kıyı düzeltilir.
   const DEM_SMOOTHING = 18;
   let heights: HeightGrid = options.dem
@@ -243,5 +251,26 @@ export function buildTiles(source: MapFeatures, options: BuildOptions): BuiltMap
         p: simplify(road.line, 1).flatMap((point) => [Math.round(point[0] / OVERVIEW_UNIT), Math.round(point[1] / OVERVIEW_UNIT)]),
       })),
   };
-  return { manifest, tiles, events: { v: EVENT_FORMAT_VERSION, events }, overview };
+  // Araç yollarının bölgeden çıktığı yerler: oraya bariyer konur.
+  const exits: RoadExit[] = [];
+  for (const road of features.roads) {
+    if (road.kind === 'path' || road.kind === 'pedestrian' || road.tunnel) continue;
+    const deck = decks.get(road.id);
+    for (const crossing of boundaryCrossings(road.line, region)) {
+      const y = deck ? heightAlongLine(road.line.flat(), deck.heights, crossing.x, crossing.z) : sampleGrid(heights, crossing.x, crossing.z);
+      exits.push({ ...crossing, y, width: road.width });
+    }
+  }
+  const backdrop = buildBackdrop({
+    exits,
+    dem: options.backdrop?.dem,
+    projection: createProjection(options.origin),
+    heights,
+    tiles: tileRange,
+    region,
+    buildings: features.buildings,
+    footprints: options.backdrop?.footprints ?? [],
+    bridge: options.backdrop?.bridge ?? [],
+  });
+  return { manifest, tiles, events: { v: EVENT_FORMAT_VERSION, events }, overview, backdrop };
 }

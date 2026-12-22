@@ -14,6 +14,7 @@
     "map:fetch": "node tools/build-map.mjs fetch",
     "map:dem": "node tools/build-map.mjs dem",
     "map:footprints": "node tools/build-map.mjs footprints",
+    "map:backdrop": "node tools/build-map.mjs backdrop",
     "map:build": "node tools/build-map.mjs build"
   },
   "dependencies": {
