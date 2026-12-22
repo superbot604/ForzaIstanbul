@@ -1,7 +1,7 @@
 import { ShapeUtils, Vector2 } from 'three';
 import { clipPolygon, type Point } from '../map/build/geometry.ts';
 import {
-  CROSSING_STRIDE, decodeCover,
+  CROSSING_STRIDE, PROP_STRIDE, decodeCover,
   HEIGHT_CELL, HEIGHT_CELLS, TILE_SIZE, TILE_UNIT, decodeHeights, heightSampler,
   type AreaKind, type Coords, type RoadKind, type Tile,
 } from '../map/tileFormat.ts';
@@ -58,6 +58,8 @@ export interface TileGeometry {
   trees: Float32Array;
   /** Sokak lambaları, `LAMP_STRIDE` sayılık kayıtlar: x, y, z (direğin dibi), kolun baktığı yön (rad), zeminin eğimi (x ve z). */
   lamps: Float32Array;
+  /** Sokak donanımı, `PROP_RECORD` sayılık kayıtlar: x, y, z (dibi), ön yüzün yönü (rad) ve tür (bkz. karoda `p`). */
+  props: Float32Array;
   collider: ColliderData | null;
   /** Aracın geri konabileceği yol noktaları (`roadRecovery.ts` biçiminde). */
   recovery: Float32Array;
@@ -142,6 +144,7 @@ const DASH_LENGTH = 3;
 const DASH_GAP = 6;
 /** Cephede bir pencere aralığının yaklaşık eni ve bir katın yüksekliği (m). */
 export const LAMP_STRIDE = 6;
+export const PROP_RECORD = 5;
 /** Sokak lambası: direkler arası uzaklık, ilk direğin yol başına uzaklığı, yol kenarından pay ve lamba konan en dar yol (m). */
 const LAMP = { spacing: 34, start: 11, offset: 1.05, minWidth: 5.5 } as const;
 
@@ -1400,6 +1403,14 @@ export function buildTileGeometry(tile: Tile, key: string): TileGeometry {
     }
   }
 
+  // Sokak donanımı: yeri derlemede bulunur, burada yalnızca zemine oturtulur.
+  const props: number[] = [];
+  const placed = tile.p ?? [];
+  for (let i = 0; i + PROP_STRIDE <= placed.length; i += PROP_STRIDE) {
+    const x = originX + placed[i]! * TILE_UNIT, z = originZ + placed[i + 1]! * TILE_UNIT;
+    props.push(x, height(x, z), z, placed[i + 2]! / 100, placed[i + 3]!);
+  }
+
   return {
     key,
     centerX: originX + TILE_SIZE / 2,
@@ -1415,6 +1426,7 @@ export function buildTileGeometry(tile: Tile, key: string): TileGeometry {
     deckMarks: deckMarks.build(),
     trees: new Float32Array(trees),
     lamps: new Float32Array(lamps),
+    props: new Float32Array(props),
     collider: colliderIndices.length
       ? { vertices: new Float32Array(colliderVertices), indices: new Uint32Array(colliderIndices) }
       : null,
@@ -1424,7 +1436,7 @@ export function buildTileGeometry(tile: Tile, key: string): TileGeometry {
 
 /** Bir karo geometrisindeki, iş parçacıkları arasında kopyalanmadan taşınabilen tamponlar. */
 export function transferables(geometry: TileGeometry): ArrayBuffer[] {
-  const buffers: ArrayBuffer[] = [geometry.terrainCollider.heights.buffer as ArrayBuffer, geometry.recovery.buffer as ArrayBuffer, geometry.trees.buffer as ArrayBuffer, geometry.lamps.buffer as ArrayBuffer];
+  const buffers: ArrayBuffer[] = [geometry.terrainCollider.heights.buffer as ArrayBuffer, geometry.recovery.buffer as ArrayBuffer, geometry.trees.buffer as ArrayBuffer, geometry.lamps.buffer as ArrayBuffer, geometry.props.buffer as ArrayBuffer];
   for (const mesh of [geometry.terrain, geometry.sea, geometry.areas, geometry.pavements, geometry.roads, geometry.buildings, geometry.structures, geometry.deckMarks]) {
     if (mesh?.uvs) buffers.push(mesh.uvs.buffer as ArrayBuffer);
     if (mesh) buffers.push(mesh.positions.buffer as ArrayBuffer, mesh.normals.buffer as ArrayBuffer, mesh.colors.buffer as ArrayBuffer, mesh.indices.buffer as ArrayBuffer);

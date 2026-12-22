@@ -14,6 +14,7 @@ import { staleTiles, wantedTiles, type TileRef } from './tileSelection.ts';
 import type { TileRequest, TileResponse } from './tileWorker.ts';
 import { createFarTreeGeometries, createTreeGeometries, createTreeMeshes } from './treeMesh';
 import { createLampInstances, createLampKit } from './lampMesh';
+import { createPropInstances, createPropKit } from './propMesh';
 import type { GameWorld } from './world';
 
 /** Aracın çevresinde yüklü tutulan karo halkası. */
@@ -133,6 +134,7 @@ export async function createCityWorld(physics: RAPIER.World, onProgress?: CityLo
   }
 
   const lampKit = createLampKit();
+  const propKit = createPropKit();
   const treeGeometries = createTreeGeometries();
   const farTreeGeometries = createFarTreeGeometries();
   const treeMaterial = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 });
@@ -193,6 +195,12 @@ export async function createCityWorld(physics: RAPIER.World, onProgress?: CityLo
     }
     if (geometry.lamps.length) {
       for (const mesh of createLampInstances(geometry.lamps, lampKit)) {
+        mesh.userData.detail = 'lamp';
+        objects.push(mesh);
+      }
+    }
+    if (geometry.props.length) {
+      for (const mesh of createPropInstances(geometry.props, propKit)) {
         mesh.userData.detail = 'lamp';
         objects.push(mesh);
       }
