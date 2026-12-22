@@ -136,3 +136,140 @@ export function lowerUnderDecks(grid: HeightGrid, decks: readonly BridgeDeck[]):
   }
   return { ...grid, data };
 }
+
+/** Bir köprünün, zemindeki bir araç yolunun üstünden geçtiği yer. */
+export interface Underpass {
+  deck: BridgeDeck;
+  /** Alttan geçen yol. */
+  road: RoadFeature;
+  x: number;
+  z: number;
+  /** Köprü boyunca, köprünün başından uzaklık (m). */
+  along: number;
+}
+
+/**
+ * Köprülerin zemindeki araç yollarını kestiği yerleri bulur. Köprünün yola bağlandığı uçlar
+ * (ortak nokta) kesişme sayılmaz: orada köprü yola iner.
+ */
+export function findUnderpasses(decks: readonly BridgeDeck[], roads: readonly RoadFeature[]): Underpass[] {
+  const JOIN = 1.5;
+  /** Zemine bağlanan uca bundan yakın kesişme (m) hemzemin sayılır: köprü orada zaten yola inmiştir. */
+  const LANDING = 14;
+  const out: Underpass[] = [];
+  const below = roads.filter((road) => !road.bridge && !road.tunnel && road.kind !== 'path' && road.kind !== 'pedestrian' && road.line.length >= 2);
+  for (const deck of decks) {
+    const line = deck.road.line;
+    const along = lengths(line);
+    const ends = [line[0]!, line[line.length - 1]!];
+    for (const road of below) {
+      for (let i = 1; i < line.length; i++) {
+        const a = line[i - 1]!, b = line[i]!;
+        for (let k = 1; k < road.line.length; k++) {
+          const c = road.line[k - 1]!, d = road.line[k]!;
+          const rx = b[0] - a[0], rz = b[1] - a[1];
+          const sx = d[0] - c[0], sz = d[1] - c[1];
+          const cross = rx * sz - rz * sx;
+          if (Math.abs(cross) < 1e-9) continue;
+          const t = ((c[0] - a[0]) * sz - (c[1] - a[1]) * sx) / cross;
+          const u = ((c[0] - a[0]) * rz - (c[1] - a[1]) * rx) / cross;
+          if (t < 0 || t > 1 || u < 0 || u > 1) continue;
+          const x = a[0] + rx * t, z = a[1] + rz * t;
+          if (ends.some((end) => Math.hypot(end[0] - x, end[1] - z) < JOIN)) continue;
+          const at = along[i - 1]! + (along[i]! - along[i - 1]!) * t;
+          if ((deck.anchored[0] && at < LANDING) || (deck.anchored[1] && along.at(-1)! - at < LANDING)) continue;
+          out.push({ deck, road, x, z, along: at });
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/** Köprü ile altından geçen yol arasındaki ölçüler (m). */
+export const UNDERPASS = {
+  /** Alttaki yolun yüzeyinden tabliyenin üst yüzüne: araç payı ve tabliye kalınlığı. */
+  clearance: 5.6,
+  /** Denetimde kabul edilen en az pay. */
+  minClearance: 5,
+  /** Tabliyenin yükselirken alabildiği en büyük eğim. */
+  deckSlope: 0.1,
+  /** Yaya köprüsü merdivenle çıkar; çok daha dik yükselebilir. */
+  footSlope: 0.6,
+  /** Tabliye çizgisine eklenen köşelerin aralığı. */
+  deckStep: 6,
+  /** Yarmanın, alttaki yol boyunca alabildiği en büyük eğim. */
+  cutSlope: 0.09,
+  /** Yarmanın en kısa rampası. */
+  minRamp: 24,
+} as const;
+
+const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+
+/** Çizgi boyunca `s` uzaklığındaki yükseklik; köşeler arasında doğrusaldır. */
+function heightAt(along: readonly number[], heights: readonly number[], s: number): number {
+  for (let i = 1; i < along.length; i++) {
+    if (s <= along[i]! || i === along.length - 1) {
+      const span = Math.max(1e-6, along[i]! - along[i - 1]!);
+      return mix(heights[i - 1]!, heights[i]!, Math.min(1, Math.max(0, (s - along[i - 1]!) / span)));
+    }
+  }
+  return heights[0] ?? 0;
+}
+
+/**
+ * Altından yol geçen tabliyeyi kesişmede yükseltir. Yükseklik verisi köprü ile altındaki yolu
+ * ayıramaz: ikisi aynı düzeyde kalır ve tabliye yolu duvar gibi keser. Tabliye iki ucunda yerinde
+ * kalır (yola ya da komşu köprüye orada bağlanır), arada en çok `deckSlope` eğimle yükselir.
+ * Tabliye çizgisine kesişmelerde ve aralarda köşe eklenir; `Underpass.along` geçerli kalır.
+ */
+export function raiseOverRoads(decks: readonly BridgeDeck[], underpasses: readonly Underpass[], ground: (x: number, z: number) => number): void {
+  for (const deck of decks) {
+    const mine = underpasses.filter((under) => under.deck === deck);
+    if (mine.length === 0) continue;
+    const line = deck.road.line;
+    const along = lengths(line);
+    const total = along.at(-1)!;
+    // Eski köşeler yerinde kalır; kesişmeler ve aradaki adımlar onlara çok yakın değilse eklenir.
+    const stops = [...along];
+    const add = (s: number, room: number) => {
+      if (stops.every((other) => Math.abs(other - s) > room)) stops.push(s);
+    };
+    for (const under of mine) add(under.along, 0.05);
+    for (let s = UNDERPASS.deckStep; s < total; s += UNDERPASS.deckStep) add(s, UNDERPASS.deckStep / 3);
+    const sorted = stops.sort((a, b) => a - b);
+    const base = (s: number) => heightAt(along, deck.heights, s);
+    const wants = mine.map((under) => ({ s: under.along, lift: Math.max(0, ground(under.x, under.z) + UNDERPASS.clearance - base(under.along)) }));
+    const points: Point[] = [];
+    const heights: number[] = [];
+    const slope = deck.road.kind === 'path' || deck.road.kind === 'pedestrian' ? UNDERPASS.footSlope : UNDERPASS.deckSlope;
+    for (const s of sorted) {
+      let index = 1;
+      while (index < along.length - 1 && along[index]! < s) index++;
+      const t = (s - along[index - 1]!) / Math.max(1e-6, along[index]! - along[index - 1]!);
+      const a = line[index - 1]!, b = line[index]!;
+      const corner = along.indexOf(s);
+      points.push(corner >= 0 ? line[corner]! : [mix(a[0], b[0], t), mix(a[1], b[1], t)]);
+      let lift = 0;
+      for (const want of wants) lift = Math.max(lift, want.lift - slope * Math.abs(s - want.s));
+      heights.push(base(s) + Math.min(lift, slope * Math.min(s, total - s)));
+    }
+    deck.road.line = points;
+    deck.heights = heights;
+  }
+}
+
+/** Kesişmede tabliyenin üst yüzünün yüksekliği (m). */
+export function deckHeightAt(under: Underpass): number {
+  return heightAt(lengths(under.deck.road.line), under.deck.heights, under.along);
+}
+
+/** Payı yetmeyen kesişmeler: tabliyenin üst yüzü ile alttaki yolun arasındaki açıklık (m). */
+export function underpassFaults(underpasses: readonly Underpass[], ground: (x: number, z: number) => number): { under: Underpass; gap: number }[] {
+  const out: { under: Underpass; gap: number }[] = [];
+  for (const under of underpasses) {
+    const gap = deckHeightAt(under) - ground(under.x, under.z);
+    if (gap < UNDERPASS.minClearance) out.push({ under, gap });
+  }
+  return out;
+}

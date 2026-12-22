@@ -128,6 +128,11 @@ const KERB_WIDTH = 0.25;
 const STRIP_OVERLAP = 0.4;
 /** Şerit çizgisi çizilen en dar yol (m); daha darı tek şerit sayılır. */
 const MARKING_MIN_WIDTH = 6;
+/**
+ * Başka bir yolun kenarına bundan yakın düşen çizgi çizilmez (m). Yan yana akan iki şeridin
+ * (bölünmüş yolun iki yönü) kenar çizgileri birbirine girmesin diye yol kenarından biraz taşar.
+ */
+const MARKING_CLEARANCE = 1.4;
 /** Bir şeridin yaklaşık genişliği (m). */
 const LANE_WIDTH = 3.5;
 /** Şerit çizgisinin eni (m). */
@@ -638,6 +643,9 @@ function addDeck(builder: MeshBuilder, source: readonly number[], elevations: re
     for (let i = 0; i + 1 < count; i++) {
       const piece = [edge[i * 2]!, edge[i * 2 + 1]!, edge[i * 2 + 2]!, edge[i * 2 + 3]!];
       if (joins((piece[0]! + piece[2]!) / 2, (piece[1]! + piece[3]!) / 2)) continue;
+      // Tabliye zemindeki bir yolu hemzemin kesiyorsa korkuluk yolu kapatmaz.
+      const mx = (piece[0]! + piece[2]!) / 2, mz = (piece[1]! + piece[3]!) / 2;
+      if (Math.abs((tops[i]! + tops[i + 1]!) / 2 - context.ground(mx, mz)) < 1.2 && context.groundRoads.some((road) => distanceToLine(road.line, mx, mz) < road.half)) continue;
       const low = [bottoms[i]!, bottoms[i + 1]!];
       const high = [tops[i]! + RAILING_HEIGHT, tops[i + 1]! + RAILING_HEIGHT];
       const back = [piece[2]!, piece[3]!, piece[0]!, piece[1]!];
@@ -1272,13 +1280,13 @@ export function buildTileGeometry(tile: Tile, key: string): TileGeometry {
   for (const zebra of zebras) addZebra(roads, ground, zebra);
   const carRoads = roadLines
     .filter(({ road }) => road.k !== 'pedestrian' && road.k !== 'path' && !road.t)
-    .map((entry) => ({ ...entry, box: bounded(entry.line, entry.road.w / 2 + 0.3) }));
+    .map((entry) => ({ ...entry, box: bounded(entry.line, entry.road.w / 2 + MARKING_CLEARANCE) }));
   for (const entry of carRoads) {
     const { road, line } = entry;
     if (road.k === 'service' || road.w < MARKING_MIN_WIDTH) continue;
     // Aynı düzeydeki başka bir yolun içinde kalan çizgi çizilmez.
     const blocked = (x: number, z: number) =>
-      (!road.e && onCrossing(zebras, x, z)) || carRoads.some((other) => other !== entry && !other.road.e === !road.e && within(other.box, x, z) && distanceToLine(other.line, x, z) < other.road.w / 2 + 0.3);
+      (!road.e && onCrossing(zebras, x, z)) || carRoads.some((other) => other !== entry && !other.road.e === !road.e && within(other.box, x, z) && distanceToLine(other.line, x, z) < other.road.w / 2 + MARKING_CLEARANCE);
     const elevations = deckElevations(road);
     if (elevations) addMarkings(deckMarks, (x, z) => heightAlongLine(line, elevations, x, z), line, road.k, road.w, DECK_LINE_LIFT, blocked);
     else addMarkings(roads, ground, line, road.k, road.w, LINE_LIFT, blocked);
