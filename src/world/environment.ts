@@ -30,6 +30,12 @@ const SKY_RADIUS = 1800;
  * kullanılırken bu oranla kısılır, yoksa sahne beyaza boğulur.
  */
 const ENVIRONMENT_INTENSITY = 0.14;
+/**
+ * Ortam haritası hazırken dolgu ışığının gücü. Gölgeyi yalnızca gökyüzü aydınlatırsa gölgedeki
+ * asfalt lacivert bir çukur gibi görünür; gerçekte zemin ve duvarlardan seken ışık gölgeyi açar
+ * ve rengini griye çeker. Dolgu ışığı bu sekmenin yerini tutar.
+ */
+const SHADE_FILL = 1.3;
 
 function createSky(showSun: boolean): SkyMesh {
   const sky = new SkyMesh();
@@ -72,7 +78,7 @@ export function createEnvironment(scene: THREE.Scene, options: EnvironmentOption
   scene.fog = fog;
 
   // Ortam ışığı hazır olana kadar gölgeler kapkara kalmasın diye zayıf bir dolgu ışığı.
-  const fill = new THREE.HemisphereLight(0xcfe0f5, 0x77705f, 0.9);
+  const fill = new THREE.HemisphereLight(0xe6e2da, 0x8a8377, 0.9);
   scene.add(fill);
   let fillBase = 0.9;
 
@@ -135,7 +141,7 @@ export function createEnvironment(scene: THREE.Scene, options: EnvironmentOption
     attach(renderer) {
       generator = new THREE.PMREMGenerator(renderer);
       scene.environmentIntensity = ENVIRONMENT_INTENSITY;
-      fillBase = 0.15;
+      fillBase = SHADE_FILL;
       apply(current);
     },
   };

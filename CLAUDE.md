@@ -54,6 +54,10 @@ Bu depo tek bir oyun içerir: İstanbul'da geçen, tarayıcıda çalışan açı
   yolun iki yanında birer şerittir. Derleme, yolun kenarından 6 m öteye kadar zemini yolun düzeyine çeker.
 - Yükseklik tek kaynaktan okunur: karodaki `h` ızgarası (`heightSampler`). Çizim ve fizik zemini aynı
   ızgaradan kurulur; yeni bir nesne zemine `heightSampler` ile oturtulur, elle yükseklik yazılmaz.
+- Köprünün altından geçen yol: yükseklik verisi ikisini ayıramaz. Derleme kesişmeleri bulur (`findUnderpasses`),
+  tabliyeyi yükseltir (`raiseOverRoads`), yetmezse alttaki yolu yarmaya alır (`cutUnderpasses`); sayılar `UNDERPASS`
+  tablosundadır. Payı kalmayan kesişme bir etkinlik rotasındaysa derleme durur.
+- Cepheler her kalite ayarında pencerelidir; Düşük ayar yalnızca fotoğraf dokularını ve efektleri kapatır.
 - Köprü tabliyesi araziye serilmez: yüksekliği yol kaydındaki `e` alanından okunur (`heightAlongLine`),
   derinlik yazan yapı ağına (`structures`) eklenir ve çarpışma ağına girer. Bina ağında yalnızca binalar
   durur; cephe deseni `uv` özniteliğinden okunur (`u` pencere aralığı, `v` çatıdan aşağı kat).
@@ -67,6 +71,9 @@ Bu depo tek bir oyun içerir: İstanbul'da geçen, tarayıcıda çalışan açı
   Deniz düz bir yüzeydir; dalga yalnızca malzemenin normalinde yaşar ve oyun mantığına girmez.
 - Ağaçlar karo geometrisinde dünya ızgarasına göre serpilir (aynı karo hep aynı ağaçları verir) ve
   ortak tek geometriyle, karo başına bir `InstancedMesh` olarak çizilir; çarpışmaları yoktur.
+- Ayrıntı aracın karosuna uzaklığa göre kısılır (`DETAIL_RINGS`, `cityWorld.ts`): gölgeyi yalnızca komşu karolar
+  düşürür, ötedeki karolarda ağaç sade geometriyle çizilir, uzak karolarda sokak lambası çizilmez. Yeni karo
+  nesnesi `userData.detail` ile bu kurala bağlanır.
 - Sokak lambaları karo geometrisinde yol boyunca dizilir (`lamps`) ve `src/world/lampMesh.ts` ile örneklenmiş ağ olarak
   çizilir. Gerçek ışık kaynağı değildirler: başlık ışır, zemine eklemeli bir ışık havuzu boyanır; ikisi de
   `nightLevel` ile açılır. Çarpışmaları yoktur.
