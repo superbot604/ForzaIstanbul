@@ -161,10 +161,16 @@ export function carveRoads(grid: HeightGrid, roads: readonly CarveRoad[]): Heigh
   const BLEND = 10;
   /** Boyuna yumuşatmanın yarı penceresi (m). */
   const PROFILE_WINDOW = 24;
+  /** Yol kenarından bu kadar öteye kadar zemin yolun düzeyindedir (m): kaldırım (1,8) ve bir hücre. */
+  const FLAT_MARGIN = 6;
 
   const sum = new Float32Array(grid.data.length);
   const weightSum = new Float32Array(grid.data.length);
   const strongest = new Float32Array(grid.data.length);
+  // Yolun düz bölümüne düşen düğümler ayrı toplanır: orada komşu yolun yüksekliği karışmaz, yoksa
+  // farklı düzeydeki iki şeridin arasında yolun kenarı eğilir ve arazi asfaltın üstüne çıkar.
+  const flatSum = new Float32Array(grid.data.length);
+  const flatCount = new Float32Array(grid.data.length);
 
   for (const road of roads) {
     if (road.tunnel || road.bridge || road.line.length < 2) continue;
@@ -181,7 +187,8 @@ export function carveRoads(grid: HeightGrid, roads: readonly CarveRoad[]): Heigh
       return total / count;
     });
 
-    const flat = road.width / 2 + 1.5;
+    // Düz bölüm kaldırımı ve bir ızgara hücresini de kapsar: kaldırımın altında arazi kırılmaz.
+    const flat = road.width / 2 + FLAT_MARGIN;
     const reach = flat + BLEND;
     const span = Math.ceil(reach / grid.cell);
     points.forEach(([x, z], index) => {
@@ -194,6 +201,10 @@ export function carveRoads(grid: HeightGrid, roads: readonly CarveRoad[]): Heigh
           const t = distance <= flat ? 1 : 1 - (distance - flat) / BLEND;
           const weight = t * t * (3 - 2 * t);
           const node = j * grid.cols + i;
+          if (distance <= flat) {
+            flatSum[node] = flatSum[node]! + profile[index]!;
+            flatCount[node] = flatCount[node]! + 1;
+          }
           sum[node] = sum[node]! + weight * profile[index]!;
           weightSum[node] = weightSum[node]! + weight;
           if (weight > strongest[node]!) strongest[node] = weight;
@@ -204,7 +215,9 @@ export function carveRoads(grid: HeightGrid, roads: readonly CarveRoad[]): Heigh
 
   const data = new Float32Array(grid.data);
   for (let node = 0; node < data.length; node++) {
-    if (weightSum[node]! > 0) {
+    if (flatCount[node]! > 0) {
+      data[node] = flatSum[node]! / flatCount[node]!;
+    } else if (weightSum[node]! > 0) {
       const target = sum[node]! / weightSum[node]!;
       data[node] = data[node]! + (target - data[node]!) * strongest[node]!;
     }
@@ -270,4 +283,21 @@ export function flatGrid(tiles: { minX: number; minZ: number; maxX: number; maxZ
     rows,
     data: new Float32Array(cols * rows).fill(height),
   };
+}
+
+/**
+ * Bölgenin dışında kalan düğümleri düzeltir. Karolar bölgeden biraz taşar ama kıyı çizgisi yalnızca
+ * bölgenin içinde bilinir; dışarıda deniz olan yer kara sanılıp ot ve ağaçla kaplanıyordu. `wet`
+ * bir noktanın denizde olup olmadığını geniş yükseklik verisinden bildirir.
+ */
+export function sinkOutside(grid: HeightGrid, region: { minX: number; minZ: number; maxX: number; maxZ: number }, wet: (x: number, z: number) => boolean): HeightGrid {
+  const data = new Float32Array(grid.data);
+  for (let j = 0; j < grid.rows; j++) {
+    for (let i = 0; i < grid.cols; i++) {
+      const x = grid.originX + i * grid.cell, z = grid.originZ + j * grid.cell;
+      if (x >= region.minX && x <= region.maxX && z >= region.minZ && z <= region.maxZ) continue;
+      if (wet(x, z)) data[j * grid.cols + i] = SEA_FLOOR;
+    }
+  }
+  return { ...grid, data };
 }

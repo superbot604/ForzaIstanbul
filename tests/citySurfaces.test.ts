@@ -1,3 +1,5 @@
+import { UV_SHOP, UV_STYLE } from '../src/world/facadeCodes.ts';
+import { LAMP_STRIDE } from '../src/world/tileGeometry.ts';
 import { describe, expect, it } from 'vitest';
 import {
   HEIGHT_CELL, HEIGHT_MARGIN, HEIGHT_NODES, TILE_FORMAT_VERSION, TILE_SIZE, encodeHeights, type Tile,
@@ -123,6 +125,81 @@ describe('cepheler', () => {
     }
     // 12,4 m yükseklik ve 1,5 m temel.
     expect(lowest).toBeCloseTo(-(12.4 + 1.5) / FACADE_FLOOR, 4);
+  });
+});
+
+describe('bina ayrıntıları', () => {
+  const street = { k: 'street' as const, w: 8, p: [0, 900, 2560, 900] };
+  const uvsOf = (seed: number, tall: number, roads = [street]) =>
+    buildTileGeometry({ ...empty(), roads, buildings: [{ p: [1000, 1000, 1200, 1000, 1200, 1120, 1000, 1120], h: tall, s: seed }] }, '0_0').buildings!;
+
+  it('sokağa bakan duvarda dükkân katı açılır, sokak yoksa açılmaz', () => {
+    // Tohum 2: dükkânlı bina. Dükkân katının `u` değeri işaretlidir.
+    const withShop = uvsOf(2, 16);
+    const shopU = [...withShop.uvs!].filter((_, i) => i % 2 === 0 && withShop.uvs![i]! >= UV_SHOP);
+    expect(shopU.length).toBeGreaterThan(0);
+    const alone = uvsOf(2, 16, []);
+    expect([...alone.uvs!].some((value, i) => i % 2 === 0 && value >= UV_SHOP)).toBe(false);
+  });
+
+  it('dükkân katının üstünde tam sayıda kat kalır', () => {
+    const mesh = uvsOf(2, 16);
+    for (let i = 0; i < mesh.uvs!.length; i += 2) {
+      // Üst kat dörtgenlerinin alt kenarı tam kat hizasındadır.
+      if (mesh.uvs![i]! < UV_SHOP && mesh.uvs![i + 1]! < 0 && mesh.positions[(i / 2) * 3 + 1]! > 5 + 2) {
+        expect(mesh.uvs![i + 1]! % 1).toBeCloseTo(0, 4);
+      }
+    }
+  });
+
+  it('alçak ve derli toplu binaya kırma çatı, yüksek binaya düz çatı ve korkuluk kurulur', () => {
+    const top = (mesh: typeof geometryRoof) => Math.max(...mesh.positions.filter((_, i) => i % 3 === 1));
+    const geometryRoof = uvsOf(1, 9, []);
+    // 20 m × 12 m bina: mahya, saçak payıyla birlikte yarı enin eğim katı kadar yükselir.
+    expect(top(geometryRoof)).toBeCloseTo(5 + 9 + (6 + 0.35) * 0.42, 3);
+    // Yüksek binanın düz çatısında korkuluk ve ortada 2,5 m'lik çatı çıkışı durur.
+    expect(top(uvsOf(1, 40, []))).toBeCloseTo(5 + 40 + 2.5, 3);
+  });
+
+  it('üslup `u` değerine yazılır ve pencere aralığı sayısını bozmaz', () => {
+    const mesh = uvsOf(15, 40, []);
+    const us = new Set<number>();
+    for (let i = 0; i < mesh.uvs!.length; i += 2) us.add(mesh.uvs![i]!);
+    // Tohum 15: üslup 2. 20 m'lik duvarda 7, 12 m'lik duvarda 4 aralık; çatı ve korkulukta 0.
+    expect([...us].sort((a, b) => a - b)).toEqual([0, 2 * UV_STYLE, 2 * UV_STYLE + 4, 2 * UV_STYLE + 7]);
+  });
+});
+
+describe('sokak lambaları', () => {
+  const road = { k: 'secondary' as const, w: 8, p: [0, 1000, 2560, 1000] };
+
+  it('yol boyunca iki yana sırayla, kaldırıma dizilir ve yola bakar', () => {
+    const { lamps } = buildTileGeometry({ ...empty(), roads: [road] }, '0_0');
+    const count = lamps.length / LAMP_STRIDE;
+    // 256 m'lik yolda 34 m arayla 8 direk.
+    expect(count).toBe(8);
+    for (let i = 0; i < count; i++) {
+      const o = i * LAMP_STRIDE;
+      const side = lamps[o + 2]! - 100;
+      expect(Math.abs(side)).toBeCloseTo(4 + 1.05, 3);
+      expect(Math.sign(side)).toBe(i % 2 === 0 ? 1 : -1);
+      expect(lamps[o + 1]).toBeCloseTo(5, 3);
+      // Kol yolun ortasına doğru uzanır.
+      expect(Math.cos(lamps[o + 3]!) * side).toBeLessThan(0);
+    }
+  });
+
+  it('kavşağın içine, binaya, dar sokağa ve otoyola konmaz', () => {
+    const crossing = { k: 'secondary' as const, w: 8, p: [450, 0, 450, 2560] };
+    const { lamps } = buildTileGeometry({ ...empty(), roads: [road, crossing] }, '0_0');
+    for (let i = 0; i < lamps.length; i += LAMP_STRIDE) {
+      const onOther = Math.abs(lamps[i]! - 45) < 4.6 || Math.abs(lamps[i + 2]! - 100) < 4.6;
+      expect(onOther).toBe(false);
+    }
+    const narrow = buildTileGeometry({ ...empty(), roads: [{ ...road, k: 'street', w: 4 }, { k: 'motorway', w: 15, p: [0, 2000, 2560, 2000] }] }, '0_0');
+    expect(narrow.lamps.length).toBe(0);
+    const blocked = buildTileGeometry({ ...empty(), roads: [road], buildings: [{ p: [0, 1045, 2560, 1045, 2560, 1200, 0, 1200], h: 10, s: 1 }] }, '0_0');
+    for (let i = 0; i < blocked.lamps.length; i += LAMP_STRIDE) expect(blocked.lamps[i + 2]).toBeLessThan(100);
   });
 });
 
