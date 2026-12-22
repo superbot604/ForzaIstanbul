@@ -12,7 +12,7 @@ import { nearestRecoveryPoint } from './roadRecovery.ts';
 import type { MeshData, TileGeometry } from './tileGeometry.ts';
 import { staleTiles, wantedTiles, type TileRef } from './tileSelection.ts';
 import type { TileRequest, TileResponse } from './tileWorker.ts';
-import { createTreeGeometry, createTreeInstances } from './treeMesh';
+import { createTreeGeometries, createTreeMeshes } from './treeMesh';
 import { createLampInstances, createLampKit } from './lampMesh';
 import type { GameWorld } from './world';
 
@@ -120,7 +120,7 @@ export async function createCityWorld(physics: RAPIER.World): Promise<GameWorld>
   }
 
   const lampKit = createLampKit();
-  const treeGeometry = createTreeGeometry();
+  const treeGeometries = createTreeGeometries();
   const treeMaterial = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 });
 
   const loaded = new Map<string, LoadedTile>();
@@ -165,7 +165,7 @@ export async function createCityWorld(physics: RAPIER.World): Promise<GameWorld>
     add(geometry.structures, 'structures', 0, true);
     // Köprü çizgileri tabliyeden sonra boyanır.
     add(geometry.deckMarks, 'deckMarks', 1, false);
-    if (geometry.trees.length) objects.push(createTreeInstances(geometry.trees, treeGeometry, treeMaterial));
+    if (geometry.trees.length) objects.push(...createTreeMeshes(geometry.trees, treeGeometries, treeMaterial));
     if (geometry.lamps.length) objects.push(...createLampInstances(geometry.lamps, lampKit));
     for (const object of objects) scene.add(object);
 
