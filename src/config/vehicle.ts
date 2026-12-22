@@ -29,6 +29,9 @@ export interface VehicleTuning {
   /** Lastiğin tepe tutuş katsayısı (yanal ivme, g cinsinden yaklaşık bu kadardır). */
   gripFront: number;
   gripRear: number;
+  /** Düşük hızda tutuşa eklenen pay (0,3 = dururken %30 fazla) ve bu payın sıfıra indiği hız (m/s). */
+  lowSpeedGrip: number;
+  lowSpeedGripFade: number;
   /** Tutuşun tepe yaptığı kayma açısı (rad). Küçük değer keskin, büyük değer yumuşak tepki verir. */
   slipAnglePeak: number;
   /** Tepeyi çok aşan kaymada kalan tutuş (tepeye oran, 0..1). Yüksek değer kaymayı toparlanır kılar. */
@@ -95,6 +98,12 @@ export interface VehicleTuning {
   /** Hızla artan yere basma kuvveti katsayısı (N / (m/s)²). */
   downforceCoefficient: number;
   angularDamping: number;
+  /**
+   * Havada denge: tekerlekler yerden kesilince gövdeyi düzleştiren dönme ivmesi (rad/s², tam yatıkken)
+   * ve yuvarlanma/yunuslama sönümü (1/s). Tümsekten sonra araç tekerleklerinin üstüne iner.
+   */
+  airLevel: number;
+  airDamping: number;
 }
 
 export const DEFAULT_TUNING: VehicleTuning = {
@@ -108,13 +117,15 @@ export const DEFAULT_TUNING: VehicleTuning = {
   wheelRadius: 0.34,
   wheelWidth: 0.26,
   suspensionRestLength: 0.3,
-  suspensionTravel: 0.18,
+  suspensionTravel: 0.22,
   suspensionStiffness: 38,
   suspensionCompression: 3.2,
   suspensionRelaxation: 4.4,
   suspensionMaxForce: 60000,
-  gripFront: 1.22,
-  gripRear: 1.3,
+  gripFront: 1.45,
+  gripRear: 1.55,
+  lowSpeedGrip: 0.45,
+  lowSpeedGripFade: 32,
   slipAnglePeak: 0.13,
   slideGrip: 0.86,
   loadSensitivity: 0.18,
@@ -124,8 +135,8 @@ export const DEFAULT_TUNING: VehicleTuning = {
   handbrakeGrip: 0.85,
   handbrakeSteerBoost: 1.4,
   handbrakeYawAssist: 3,
-  engineForce: 15000,
-  rearDriveShare: 0.7,
+  engineForce: 17500,
+  rearDriveShare: 0.84,
   topSpeed: 68,
   gears: [0.27, 0.42, 0.57, 0.72, 0.86, 1],
   shiftUpRpm: 0.94,
@@ -137,14 +148,14 @@ export const DEFAULT_TUNING: VehicleTuning = {
   revRate: 10,
   reverseForce: 5000,
   reverseTopSpeed: 14,
-  brakeForce: 14500,
+  brakeForce: 17000,
   brakeFrontShare: 0.62,
   engineBrake: 1400,
   rollingResistance: 160,
   steerAngleLow: 0.6,
   steerSlipMargin: 1.15,
-  steerTime: 0.2,
-  steerTimeHigh: 0.5,
+  steerTime: 0.15,
+  steerTimeHigh: 0.38,
   steerReturnTime: 0.14,
   counterSteer: 1,
   counterSteerMax: 0.6,
@@ -152,4 +163,6 @@ export const DEFAULT_TUNING: VehicleTuning = {
   dragCoefficient: 0.42,
   downforceCoefficient: 1.2,
   angularDamping: 0.4,
+  airLevel: 14,
+  airDamping: 5,
 };
