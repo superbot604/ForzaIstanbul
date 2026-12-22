@@ -6,7 +6,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1117; col
 #stats { position: fixed; top: 44px; right: 8px; padding: 6px 10px; border-radius: 6px; font-size: 12px;
   background: rgba(13, 17, 23, 0.78); font-variant-numeric: tabular-nums; white-space: pre; }
 #stats[hidden] { display: none; }
-#error { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px;
+#error { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; padding: 24px;
   background: #0d1117; text-align: center; font-size: 16px; }
 #error[hidden] { display: none; }
 #attribution { position: fixed; right: 8px; bottom: 6px; font-size: 11px; opacity: 0.8; }
@@ -79,3 +79,34 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1117; col
 #city-map strong { display: block; font-size: 14px; }
 #city-map small { font-size: 12px; opacity: 0.8; }
 #city-map .hint { margin-top: 18px; }
+
+/* Yükleme ve karşılama ekranı: betik inmeden önce de görünür. */
+#loading { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 24px; text-align: center;
+  background: radial-gradient(120% 90% at 50% 0%, #1a2535 0%, #0d1117 62%); transition: background-color 0.6s, opacity 0.5s; }
+#loading-box { display: grid; justify-items: center; gap: 10px; width: min(460px, 100%); }
+#loading-mark { width: 54px; height: 6px; border-radius: 3px; background: #b3121d; }
+#loading-title { margin: 6px 0 0; font-size: clamp(34px, 7vw, 64px); font-weight: 800; line-height: 1; letter-spacing: 0.02em;
+  text-transform: uppercase; }
+#loading-title span { color: #e5303c; }
+#loading-place { margin: 0 0 18px; font-size: 14px; letter-spacing: 0.32em; text-transform: uppercase; opacity: 0.7; }
+#loading-bar { width: 100%; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
+#loading-fill { width: 100%; height: 100%; border-radius: 3px; background: #e9edf2; transform-origin: left center;
+  transform: scaleX(0); transition: transform 0.25s ease-out; }
+/* İlk ilerleme gelene kadar (betik iniyor) çubuk bir uçtan ötekine gezer. */
+#loading-fill.waiting { width: 30%; transform: none; transition: none; animation: loading-slide 1.3s ease-in-out infinite alternate; }
+@keyframes loading-slide { from { margin-left: 0; } to { margin-left: 70%; } }
+#loading-label { margin: 2px 0 0; min-height: 1.4em; font-size: 14px; font-variant-numeric: tabular-nums; }
+#loading-keys { margin: 22px 0 0; font-size: 12px; opacity: 0.65; }
+/* Hazır: şehir arkadan görünür, çubuk gider, yazı oyuncuyu çağırır. */
+/* Yazı yukarı çekilir: araç ekranın altında görünür kalır. */
+#loading.ready { place-items: start center; padding-top: 9vh; cursor: pointer;
+  background: linear-gradient(rgba(13, 17, 23, 0.88) 0%, rgba(13, 17, 23, 0.7) 45%, rgba(13, 17, 23, 0.15) 100%); }
+#loading.ready #loading-bar { visibility: hidden; }
+#loading.ready #loading-label { font-size: 17px; font-weight: 600; animation: loading-pulse 1.6s ease-in-out infinite; }
+@keyframes loading-pulse { 50% { opacity: 0.6; } }
+#loading.leaving { opacity: 0; pointer-events: none; }
+body.loading #hud, body.loading #stats, body.loading #speed, body.loading #help, body.loading #minimap,
+body.loading #wallet, body.loading #event-prompt, body.loading #toast { visibility: hidden; }
+@media (prefers-reduced-motion: reduce) {
+  #loading-fill.waiting, #loading.ready #loading-label { animation: none; }
+}

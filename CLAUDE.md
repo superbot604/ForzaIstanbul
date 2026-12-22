@@ -99,6 +99,9 @@ Bu depo tek bir oyun içerir: İstanbul'da geçen, tarayıcıda çalışan açı
   ve aynı evreden başlar: oyunda hepsi aynı anda başlatılır, hızları devirle orantılı tutulur.
   `npm run audio:render` örnek bir sürüşü dosyaya çalar; ses değişikliği bununla dinlenip ölçülür.
 - Rakipli yarışın ilk 48 metresi düz olmalıdır (kalkış dizilişi oraya kurulur); derleme bunu denetler.
+- Yükleme ve karşılama ekranı `index.html` içindedir (betik inmeden görünür); `src/ui/loadingScreen.ts` ilerlemeyi yazar
+  ve ilk kareler çizilince bir tuş bekler. Yeni uzun yükleme adımı `loading.progress` ile bildirilir. `?event=`,
+  `?at=`, `?cam=`, `?time=` ve `?world=` bağlantıları karşılama ekranında beklemez.
 - Tam ekran harita `src/ui/cityMap.ts` içindedir: yol özetini (`roads.json`) bir kez ayrı tuvale çizer, her karede
   yalnızca işaretleri yeniler. Garaj ve harita aynı anda açık olmaz; ikisi de etkinlik sırasında kapanır.
 - Ham veri (`data/osm/`, `data/dem/`, `data/footprints/`, `data/backdrop/`, `data/audio/`) depoya girmez: `npm run map:fetch`

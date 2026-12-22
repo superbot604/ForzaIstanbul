@@ -8,8 +8,18 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Crect width=%2716%27 height=%2716%27 rx=%273%27 fill=%27%23b3121d%27/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./src/style.css">
 </head>
-<body>
+<body class="loading">
   <canvas id="game"></canvas>
+  <div id="loading" role="status">
+    <div id="loading-box">
+      <div id="loading-mark" aria-hidden="true"></div>
+      <h1 id="loading-title">İstanbul <span>Yarış</span></h1>
+      <p id="loading-place">Beşiktaş · Ortaköy</p>
+      <div id="loading-bar" aria-hidden="true"><div id="loading-fill" class="waiting"></div></div>
+      <p id="loading-label">Oyun indiriliyor…</p>
+      <p id="loading-keys">W A S D ya da ok tuşları: sür · Boşluk: el freni · R: yola dön · G: garaj · H: harita</p>
+    </div>
+  </div>
   <div id="hud" aria-live="polite"></div>
   <div id="stats" hidden></div>
   <div id="speed" aria-hidden="true"><span id="gear-value">1</span><span id="speed-value">0</span><span id="speed-unit">km/sa</span><div id="rev"><div id="rev-fill"></div></div></div>
