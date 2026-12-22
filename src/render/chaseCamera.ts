@@ -41,13 +41,14 @@ export interface CameraMotion {
 }
 
 const DEFAULTS: ChaseCameraOptions = {
-  distance: 7.2,
-  height: 2.5,
+  // Geniş açı ve biraz uzak kamera: araç ekranda küçülür, yol geniş görünür, hız duygusu artar.
+  distance: 7.9,
+  height: 2.7,
   yawOffset: 0,
-  lookHeight: 1,
+  lookHeight: 1.1,
   yawRate: 4.5,
-  baseFov: 55,
-  speedFov: 14,
+  baseFov: 63,
+  speedFov: 17,
   speedForMaxFov: 65,
   motion: 1,
 };
@@ -70,7 +71,7 @@ const LAG_FRONT = 0.7;
 const TURN_ROLL = 0.035;
 const TURN_SHIFT = 0.45;
 /** Azami hızda titreme genliği (m). */
-const SHAKE = 0.022;
+const SHAKE = 0.03;
 
 /** Aracı arkadan izleyen kamera. Yalnızca aracın yönünü izler; zıplamada yalpalamaz. */
 export class ChaseCamera {

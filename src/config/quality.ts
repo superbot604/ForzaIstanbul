@@ -14,12 +14,14 @@ export interface QualitySettings {
   surfaceDetail: boolean;
   /** Dalgalı, yansımalı deniz. */
   water: boolean;
+  /** Kayan lastiğin izi ve dumanı. */
+  tireEffects: boolean;
 }
 
 export const QUALITY: Record<Quality, QualitySettings> = {
-  low: { label: 'Düşük', maxPixelRatio: 1, bloom: false, ambientOcclusion: false, surfaceDetail: false, water: false },
-  medium: { label: 'Orta', maxPixelRatio: 1.5, bloom: true, ambientOcclusion: false, surfaceDetail: true, water: true },
-  high: { label: 'Yüksek', maxPixelRatio: 2, bloom: true, ambientOcclusion: true, surfaceDetail: true, water: true },
+  low: { label: 'Düşük', maxPixelRatio: 1, bloom: false, ambientOcclusion: false, surfaceDetail: false, water: false, tireEffects: false },
+  medium: { label: 'Orta', maxPixelRatio: 1.5, bloom: true, ambientOcclusion: false, surfaceDetail: true, water: true, tireEffects: true },
+  high: { label: 'Yüksek', maxPixelRatio: 2, bloom: true, ambientOcclusion: true, surfaceDetail: true, water: true, tireEffects: true },
 };
 
 export function isQuality(value: unknown): value is Quality {

@@ -54,6 +54,14 @@ export function loadedGrip(grip: number, load: number, tuning: VehicleTuning): n
   return grip * clamp(1 - tuning.loadSensitivity * (load / nominal - 1), 0.75, 1.1);
 }
 
+/**
+ * Hıza göre tutuş çarpanı: şehir içi hızlarda lastik daha çok tutar, araç dar sokak virajına girer;
+ * hız arttıkça çarpan 1'e iner ve yüksek hız virajı tutuş sınırında kalır.
+ */
+export function speedGrip(speed: number, tuning: VehicleTuning): number {
+  return 1 + tuning.lowSpeedGrip * clamp(1 - Math.abs(speed) / tuning.lowSpeedGripFade, 0, 1);
+}
+
 /** Düşük hızda eğri yerine doğrudan tutunma kullanılır: araç dururken kaymaz ve titremez. */
 const STICK_SPEED = 1.5;
 const CURVE_SPEED = 5;

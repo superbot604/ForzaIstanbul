@@ -1,5 +1,6 @@
 import type { VehicleTuning } from '../config/vehicle';
 import type { DriveInput } from '../input/input';
+import { speedGrip } from './tire';
 
 /** Bir adımda araca uygulanacak komutlar. */
 export interface DriveCommand {
@@ -24,7 +25,7 @@ export function maxSteerAngle(speed: number, tuning: VehicleTuning): number {
   const v = Math.max(Math.abs(speed), 1);
   const wheelbase = tuning.axleFrontZ - tuning.axleRearZ;
   // Dönüş geometrisi (tutuşun izin verdiği en dar yay) + lastiğin kayma açısı.
-  const cornering = (wheelbase * tuning.gripFront * 9.81) / (v * v);
+  const cornering = (wheelbase * tuning.gripFront * speedGrip(v, tuning) * 9.81) / (v * v);
   return Math.min(tuning.steerAngleLow, cornering + tuning.steerSlipMargin * tuning.slipAnglePeak);
 }
 
