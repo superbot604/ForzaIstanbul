@@ -6,8 +6,12 @@ ve `src/audio/engineLoops.ts` içindeki devir tablosudur.
 
 Her döngü sabit devirde, tam sayıda ateşleme içerir ve ateşleme evresi sıfırdan başlar. Böylece oyunda
 bütün döngüler aynı anda başlatılıp devre göre hızlandırıldığında evreleri birbirine kilitli kalır ve
-aralarındaki geçişte ses incelmez. Ara devirler hızlanma ve yavaşlama kayıtlarından alınır: kayıt, ateşleme
-harmoniğinin evresi doğrusal ilerleyecek biçimde yeniden örneklenir (devir sabitlenir).
+aralarındaki geçişte ses incelmez.
+
+Ara devirler hızlanma ve yavaşlama kayıtlarından (süpürme) alınır. Süpürmede her devir yalnızca bir an
+duyulur; o anın çevresindeki motor çevrimleri (dört ateşleme) tek tek hedef devre getirilir ve rastgele
+uzunlukta koşular halinde art arda dizilir. Böylece döngü 1,5 saniye dolayında olur ve kısa bir parçanın
+tekrarı gibi duyulmaz; çevrimler hedef devrin en çok yüzde 7 uzağından alındığı için tını da kaymaz.
 """
 import json
 import sys
@@ -25,6 +29,8 @@ TABLE = ROOT / 'src' / 'audio' / 'engineLoops.ts'
 # Karışım: egzoz mikrofonu ve motor bölmesi mikrofonu (takip kamerası aracın arkasındadır).
 EXHAUST, BAY = 0.62, 0.48
 LEVEL = 0.16  # Her döngünün etkin değeri; düzey eğrisi oyunda uygulanır.
+# Ton dengesi: tizlerin kısılmaya başladığı frekans (Hz), gövde vurgusunun merkezi (Hz) ve miktarı.
+TREBLE_CORNER, BODY_HZ, BODY_BOOST = 2500, 450, 0.6
 
 # Sabit devir kayıtları: (ad, yük, kayıt öneki, kaba ateşleme frekansı, ateşleme sayısı)
 STEADY = [
@@ -54,14 +60,22 @@ SWEEPS = {
                                          (5.5, 85), (6.0, 74), (6.5, 64), (7.0, 55), (7.5, 45), (10.3, 45)]),
 }
 
-# Süpürmeden alınan ara devirler: (ad, yük, devir/dk, motor bölmesi ateşleme sayısı, egzoz ateşleme sayısı)
+# Süpürmeden alınan ara devirler: (yük, devir/dk)
 DERIVED = [
-    ('on-3', True, 3500, 64, 32),
-    ('on-4', True, 4500, 64, 32),
-    ('on-5', True, 5400, 64, 32),
-    ('off-3', False, 3500, 64, 64),
-    ('off-4', False, 4800, 64, 64),
+    (True, 3200), (True, 3900), (True, 4600), (True, 5300),
+    (False, 3200), (False, 4000), (False, 4800), (False, 5600),
 ]
+# Ara devir döngüsünün yaklaşık süresi (sn) ve çevrimlerin hedef devirden en çok uzaklığı (oran).
+DERIVED_SECONDS = 1.6
+DERIVED_SPREAD = 0.07
+# Süpürmelerde devir izinin güvenilir olduğu aralık (sn).
+RELIABLE = {
+    'accel-bay': (1.0, 4.2),
+    'accel-exhaust': (0.1, 2.25),
+    'decel-bay': (0.05, 4.0),
+    'decel-exhaust': (0.05, 7.4),
+}
+CYCLE = 8 * np.pi  # Bir motor çevrimi: dört ateşleme.
 
 
 def cut(tracks, phase, start_phase, hz, firings):
@@ -91,6 +105,57 @@ def cut(tracks, phase, start_phase, hz, firings):
     return loops, firings * SR / length
 
 
+def weave(x, phase, hz, firings, window, rng):
+    """Süpürme kaydından sabit `hz` frekanslı, `firings` ateşlemelik döngü örer.
+
+    Hedef devrin çevresindeki motor çevrimleri rastgele uzunlukta koşularla dizilir: koşu içinde kayıt
+    olduğu gibi akar, koşu bitince başka bir çevrime atlanır. Atlama çevrim sınırında yapılır ve yarım
+    ateşleme boyunca önceki koşunun devamıyla karıştırılır; evre aynı olduğu için duyulmaz.
+    """
+    # Düzey kayması giderilir: 50 ms'lik etkin değere bölünür.
+    width = int(0.05 * SR)
+    power = np.convolve(np.pad(x * x, width, mode='edge'), np.ones(width) / width, mode='same')[width:-width]
+    x = x / np.sqrt(power + 1e-12)
+
+    # Kayıttaki çevrimler: evrenin CYCLE'ın tam katı olduğu yerler arası.
+    first = int(np.ceil(phase[int(window[0] * SR)] / CYCLE))
+    last = int(np.floor(phase[min(len(phase) - 3, int(window[1] * SR))] / CYCLE)) - 1
+    edges = np.interp(np.arange(first, last + 2) * CYCLE, phase, np.arange(len(phase)))
+    cycle_hz = 4 * SR / np.diff(edges)
+    usable = [first + i for i, value in enumerate(cycle_hz) if abs(value / hz - 1) <= DERIVED_SPREAD]
+    if len(usable) < 5:
+        raise SystemExit(f'{hz * 30:.0f} d/dk için yeterli çevrim yok ({len(usable)}).')
+    lo, hi = usable[0], usable[-1]
+
+    slots = firings // 4
+    order = []
+    while len(order) < slots:
+        run = int(rng.integers(3, 8))
+        start = int(rng.integers(lo, hi + 1))
+        # Önceki koşunun doğal devamına atlamak atlama sayılmaz; başka bir yer seçilir.
+        while order and start == order[-1] + 1:
+            start = int(rng.integers(lo, hi + 1))
+        for step in range(run):
+            if start + step > hi or len(order) == slots:
+                break
+            order.append(start + step)
+    order = np.array(order)
+
+    length = round(firings * SR / hz)
+    theta = np.arange(length) * (CYCLE * slots / length)
+    slot = np.minimum((theta // CYCLE).astype(np.int64), slots - 1)
+    inside = theta - slot * CYCLE
+    index = np.arange(len(phase), dtype=np.float64)
+    main = resample_at(x, np.interp(order[slot] * CYCLE + inside, phase, index))
+    # Koşu başlarında önceki çevrimin devamı kısa süre karışır.
+    previous = np.roll(order, 1)[slot] + 1
+    carry = resample_at(x, np.interp(previous * CYCLE + inside, phase, index))
+    jumped = (order != np.roll(order, 1) + 1)[slot]
+    fade = np.clip(inside / np.pi, 0, 1)
+    mixed = np.where(jumped, main * fade + carry * (1 - fade), main)
+    return mixed, firings * SR / length, len(usable)
+
+
 def aligned_start(phase, index):
     """`index` dolayında, evrenin 2π'nin tam katı olduğu değeri döndürür."""
     return np.ceil(phase[index] / (2 * np.pi)) * 2 * np.pi
@@ -104,7 +169,16 @@ def tracked(name, rough, cutoff):
 
 def finish(exhaust, bay):
     mix = EXHAUST * exhaust / rms(exhaust) + BAY * bay / rms(bay)
-    mix -= mix.mean()
+    # Ton dengesi: mikrofonlar motorun dibindedir ve tizleri (emiş, supap hışırtısı) aracın arkasından
+    # duyulandan çok daha fazla alır. Tizler kısılır, gövde (ikinci-dördüncü harmonikler) biraz öne alınır.
+    # Döngü dönemsel olduğu için süzgeç frekans alanında uygulanır; ek yeri bozulmaz.
+    spectrum = np.fft.rfft(mix)
+    freqs = np.fft.rfftfreq(len(mix), 1 / SR)
+    safe = np.maximum(freqs, 1.0)
+    tilt = 1 / np.sqrt(1 + (freqs / TREBLE_CORNER) ** 2)
+    body = 1 + BODY_BOOST * np.exp(-np.log2(safe / BODY_HZ) ** 2 / (2 * 0.8 ** 2))
+    rumble = 1 / np.sqrt(1 + (28 / safe) ** 4)
+    mix = np.fft.irfft(spectrum * tilt * body * rumble, len(mix))
     return mix * LEVEL / rms(mix)
 
 
@@ -118,35 +192,34 @@ def main():
         start = aligned_start(phase, int(0.08 * SR))
         mean_hz = (phase[-1] - phase[0]) / (2 * np.pi) * SR / len(phase)
         (e, b), actual = cut([exhaust, bay[:len(exhaust)]], phase, start, mean_hz, firings)
-        rows.append((name, load_on, actual * 30, firings, finish(e, b), lock))
+        rows.append((None, load_on, actual * 30, firings, finish(e, b), lock))
 
     sweeps = {}
     for key, (name, anchors) in SWEEPS.items():
         points = np.array(anchors, dtype=np.float64)
         sweeps[key] = tracked(name, lambda n: np.interp(np.arange(n) / SR, points[:, 0], points[:, 1]), 9)
 
-    for name, load_on, rpm, bay_firings, exhaust_firings in DERIVED:
+    rng = np.random.default_rng(1907)
+    for load_on, rpm in DERIVED:
         hz = rpm / 30
+        firings = max(64, 64 * round(DERIVED_SECONDS * hz / 64))
         parts = {}
-        for mic, firings in (('bay', bay_firings), ('exhaust', exhaust_firings)):
-            x, phase, freq, lock = sweeps[('accel-' if load_on else 'decel-') + mic]
-            # İzin güvenilir olduğu bölümde hedef frekansa en yakın an.
-            lo, hi = int(0.1 * SR), len(x) - int(0.1 * SR)
-            if not load_on:
-                hi = int((4.0 if mic == 'bay' else 7.4) * SR)
-            elif mic == 'bay':
-                lo = int(1.0 * SR)
-            center = lo + int(np.argmin(np.abs(freq[lo:hi] - hz)))
-            start = aligned_start(phase, center) - np.pi * 2 * (firings // 2)
-            (loop,), actual = cut([x], phase, start, hz, firings)
-            parts[mic] = (np.tile(loop, bay_firings // firings), actual, lock)
-        length = min(len(parts['bay'][0]), len(parts['exhaust'][0]))
-        mix = finish(parts['exhaust'][0][:length], parts['bay'][0][:length])
-        rows.append((name, load_on, bay_firings * SR / length * 30, bay_firings, mix, min(parts['bay'][2], parts['exhaust'][2])))
+        for mic in ('bay', 'exhaust'):
+            key = ('accel-' if load_on else 'decel-') + mic
+            x, phase, _, lock = sweeps[key]
+            parts[mic] = weave(x, phase, hz, firings, RELIABLE[key], rng)
+        mix = finish(parts['exhaust'][0], parts['bay'][0])
+        cycles = min(parts['bay'][2], parts['exhaust'][2])
+        rows.append((None, load_on, parts['bay'][1] * 30, firings, mix, cycles))
 
     rows.sort(key=lambda row: (not row[1], row[2]))
+    for old in OUT.glob('*.flac'):
+        old.unlink()
     table = []
-    for name, load_on, rpm, firings, mix, lock in rows:
+    counts = {True: 0, False: 0}
+    for _, load_on, rpm, firings, mix, lock in rows:
+        counts[load_on] += 1
+        name = f'{"on" if load_on else "off"}-{counts[load_on]}'
         peak = float(np.abs(mix).max())
         if peak > 0.98:
             raise SystemExit(f'{name}: tepe {peak:.2f}, LEVEL düşürülmeli.')
@@ -155,7 +228,7 @@ def main():
         spectrum = np.abs(np.fft.rfft(mix))
         centroid = float((spectrum * np.fft.rfftfreq(len(mix), 1 / SR)).sum() / spectrum.sum())
         print(f'{name:6s} {"yük" if load_on else "boş"} {rpm:7.1f} d/dk {len(mix) / SR:5.2f} sn tepe {peak:.2f} '
-              f'ek {seam:.3f} ağırlık merkezi {centroid:5.0f} Hz kilit {lock:.2f}')
+              f'ek {seam:.3f} ağırlık merkezi {centroid:5.0f} Hz kilit/çevrim {lock:.2f}')
         table.append({'file': f'{name}.flac', 'load': load_on, 'rpm': round(rpm, 1), 'firings': firings})
 
     lines = [

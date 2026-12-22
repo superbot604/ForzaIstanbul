@@ -24,6 +24,7 @@ import { EventDirector } from './game/eventDirector';
 import { Progress, parseSave } from './game/progress';
 import { createEventMarkers, type EventMarkers } from './game/eventMarkers';
 import { createRivalCars } from './game/rivalCars';
+import { rivalPose } from './game/rivals';
 import type { EventFile, RoadOverview } from './map/eventFormat';
 import { createMinimap, type Minimap } from './ui/minimap';
 import { createCityMap, type CityMap } from './ui/cityMap';
@@ -33,7 +34,9 @@ import { applyUpgrades, PAINTS, UPGRADE_KINDS } from './game/garage';
 import { DEFAULT_TUNING } from './config/vehicle';
 import { tintCarModel, type CarModel } from './vehicle/carModel';
 import { createCarAudio } from './audio/carAudio';
+import { RivalSoundModel, type RivalSound } from './audio/rivalSound';
 import { SoundModel, type SoundState } from './audio/soundModel';
+import { createLoadingScreen, skipsWelcome } from './ui/loadingScreen';
 
 /** Farların ışık şiddeti (kandela). */
 const HEADLIGHT_INTENSITY = 420;
@@ -119,8 +122,11 @@ const state: DebugState = {
 };
 window.__race = state;
 
+const loading = createLoadingScreen();
+
 function showError(message: string): void {
   state.error = message;
+  loading.remove();
   const box = document.getElementById('error');
   if (!box) return;
   box.textContent = message;
@@ -175,6 +181,9 @@ async function start(): Promise<void> {
   const hud = document.getElementById('hud');
   if (!canvas) throw new Error('Oyun tuvali bulunamadı.');
 
+  // Yükleme ekranının payları: çizim ve fizik %12, dokular %30, karolar %38, etkinlikler %8, ilk kareler %12.
+  loading.progress(0.02, 'Çizim ve fizik hazırlanıyor…');
+
   const [context] = await Promise.all([
     createRenderer(canvas, { forceWebGL: wantsForcedWebGL(location.search) }),
     initPhysics(),
@@ -186,7 +195,14 @@ async function start(): Promise<void> {
   const physics = createPhysicsWorld(loop.step);
   // `?world=test` sürüş hissini ayarlamak için Faz 1 test pistini açar; varsayılan şehirdir.
   const useTestTrack = new URLSearchParams(location.search).get('world') === 'test';
-  const world = useTestTrack ? createTestTrackWorld(physics) : await createCityWorld(physics);
+  loading.progress(0.12, useTestTrack ? 'Test pisti kuruluyor…' : 'Şehir yükleniyor…');
+  const world = useTestTrack
+    ? createTestTrackWorld(physics)
+    : await createCityWorld(physics, (stage, done, total) => {
+        const part = total > 0 ? done / total : 1;
+        if (stage === 'textures') loading.progress(0.12 + 0.3 * part, `Yüzey dokuları yükleniyor… ${done}/${total}`);
+        else loading.progress(0.42 + 0.38 * part, `Beşiktaş sokakları kuruluyor… ${done}/${total}`);
+      });
   world.attach(renderer);
   const vehicle = new Vehicle(physics, world.spawn);
 
@@ -211,6 +227,7 @@ async function start(): Promise<void> {
   const carPose = new PoseBuffer(vehicle.body);
 
   // Etkinlikler: haritayla gelir. Test pistinde ya da dosyalar yoksa yalnızca serbest sürüş vardır.
+  loading.progress(0.8, 'Etkinlikler yükleniyor…');
   const eventData = await loadEvents(world.mapUrl);
   const director = new EventDirector(eventData?.events.events ?? [], loadProgress());
   state.events = director.events.length;
@@ -268,6 +285,8 @@ async function start(): Promise<void> {
   const soundModel = new SoundModel();
   let sound: SoundState | null = null;
   let pendingImpact = 0;
+  const rivalSoundModel = new RivalSoundModel();
+  let rivalSounds: RivalSound[] = [];
   window.addEventListener('keydown', (event) => {
     audio.unlock();
     if (event.code === 'KeyM' && !event.repeat) audio.toggleMute();
@@ -509,6 +528,19 @@ async function start(): Promise<void> {
       topSpeed: vehicle.tuning.topSpeed,
     });
     pendingImpact = Math.max(pendingImpact, sound.impact);
+    // Rakiplerin motor sesi: dinleyici oyuncunun aracıdır.
+    const racePath = director.run?.path;
+    if (racePath) {
+      const here = vehicle.body.translation();
+      const sources = director.run!.rivals.map((rival) => {
+        const pose = rivalPose(racePath, rival);
+        return { x: pose.x, z: pose.z, yaw: pose.yaw, speed: rival.speed };
+      });
+      rivalSounds = rivalSoundModel.update(dt, { x: here.x, z: here.z, yaw, speed: vehicle.forwardSpeed() }, sources, vehicle.tuning.topSpeed);
+    } else if (rivalSounds.length > 0) {
+      rivalSounds = [];
+      rivalSoundModel.reset();
+    }
     state.gear = sound.gear;
     state.steps++;
     const run = director.run;
@@ -553,7 +585,7 @@ async function start(): Promise<void> {
       minimapTimer = 0;
       minimap.draw(car.root.position.x, car.root.position.z, vehicle.heading(), director);
     }
-    if (sound) audio.update(sound, pendingImpact);
+    if (sound) audio.update(sound, pendingImpact, rivalSounds);
     state.audio = audio.status;
     pendingImpact = 0;
     pipeline.render();
@@ -610,11 +642,16 @@ async function start(): Promise<void> {
     }
   }
 
+  // İlk kareler gölgelendiricileri derler ve uzun sürer: yükleme ekranı onlar çizilene kadar kalır.
+  const WARM_FRAMES = 4;
+  const skipWelcome = skipsWelcome(location.search);
+  loading.progress(0.88, 'Sahne hazırlanıyor…');
   let last: number | null = null;
   await renderer.setAnimationLoop((time: number) => {
     const frameDt = last === null ? 0 : (time - last) / 1000;
     last = time;
     loop.advance(frameDt);
+    if (state.frames === WARM_FRAMES) loading.ready(skipWelcome);
   });
 
   state.ready = true;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ENGINE_LOOPS } from '../src/audio/engineLoops';
 import { engineGains, loopRate } from '../src/audio/engineMix';
+import { RivalSoundModel, type SoundSource } from '../src/audio/rivalSound';
 import { SOUND, SoundModel, type EngineInput, type SoundInput } from '../src/audio/soundModel';
 
 const DT = 1 / 60;
@@ -224,5 +225,47 @@ describe('motor karışımı', () => {
       previous = now;
     }
     expect(power(engineGains(ENGINE_LOOPS, 7000, 1, 1))).toBeGreaterThan(power(engineGains(ENGINE_LOOPS, 1000, 1, 0)));
+  });
+});
+
+describe('rakip sesleri', () => {
+  const listener: SoundSource = { x: 0, z: 0, yaw: 0, speed: 30 };
+  const at = (x: number, z: number, speed = 30): SoundSource => ({ x, z, yaw: 0, speed });
+  const hear = (rival: SoundSource, from: SoundSource = listener) => {
+    const model = new RivalSoundModel();
+    let sound = model.update(DT, from, [rival], TOP)[0]!;
+    for (let i = 0; i < 60; i++) sound = model.update(DT, from, [rival], TOP)[0]!;
+    return sound;
+  };
+
+  it('yakındaki rakip yüksek ve parlak, uzaktaki kısık ve boğuk duyulur; menzil dışındaki duyulmaz', () => {
+    const near = hear(at(0, 6));
+    const far = hear(at(0, 80));
+    expect(near.gain).toBeGreaterThan(far.gain * 3);
+    expect(near.tone).toBeGreaterThan(far.tone * 2);
+    expect(hear(at(0, SOUND.rivalRange + 10)).gain).toBe(0);
+  });
+
+  it('soldaki rakip soldan, sağdaki sağdan duyulur; dinleyici dönünce yön de döner', () => {
+    // Aracın yerel +X ekseni soldur.
+    expect(hear(at(8, 0)).pan).toBeLessThan(-0.5);
+    expect(hear(at(-8, 0)).pan).toBeGreaterThan(0.5);
+    expect(Math.abs(hear(at(0, 20)).pan)).toBeLessThan(0.01);
+    // Dinleyici +X'e (doğuya) bakıyorsa +Z'deki araç sağında kalır.
+    expect(hear(at(0, 8), { x: 0, z: 0, yaw: Math.PI / 2, speed: 0 }).pan).toBeGreaterThan(0.5);
+  });
+
+  it('yaklaşan rakibin perdesi yükselir, uzaklaşanınki düşer', () => {
+    expect(hear(at(0, -30, 50)).pitch).toBeGreaterThan(1.03);
+    expect(hear(at(0, 30, 50)).pitch).toBeLessThan(0.97);
+    expect(hear(at(0, 30, 30)).pitch).toBeCloseTo(1, 5);
+  });
+
+  it('kalkışı bekleyen rakip rölantide durur, hızlanan rakibin devri yükselir', () => {
+    expect(hear(at(0, 10, 0)).rpm).toBeCloseTo(SOUND.idleRpm, 0);
+    const model = new RivalSoundModel();
+    let sound = model.update(DT, listener, [at(0, 10, 0)], TOP)[0]!;
+    for (let speed = 0; speed < 12; speed += 0.15) sound = model.update(DT, listener, [at(0, 10, speed)], TOP)[0]!;
+    expect(sound.rpm).toBeGreaterThan(3000);
   });
 });

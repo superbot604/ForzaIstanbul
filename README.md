@@ -141,7 +141,8 @@ Sütunun altındaki halkaya girip **Enter** (oyun kolunda X) ile etkinlik başla
 - `?event=sahil` oyunu o etkinliğin başlangıcında açar (deneme için).
 - **Ses:** motor, lastik çığlığı, yol uğultusu, rüzgâr ve çarpma sesleri gerçek kayıtlardan çalınır (hepsi
   CC0, `ASSETS.md`). Motor sesi devre göre kayıtlar arasında geçiş yapar; gaza basınca gazlı, bırakınca gazsız
-  kayıt duyulur. Ses ilk tuşa basınca yüklenir ve açılır, **M** tuşu kapatır ve açar.
+  kayıt duyulur. Yarışta rakiplerin motoru uzaklığına ve yönüne göre duyulur. Ses ilk tuşa basınca yüklenir
+  ve açılır, **M** tuşu kapatır ve açar.
 - **Şehir haritası:** **H** tuşu tam ekran haritayı açar: bütün yollar, etkinlikler, kazanılan madalyalar ve
   en iyi sonuçlar. Harita açıkken **1–9** o etkinliğin başlangıcına götürür.
 

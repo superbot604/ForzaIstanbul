@@ -1,4 +1,5 @@
 import { createCarGraph, soundFiles, type CarGraph } from './carGraph';
+import type { RivalSound } from './rivalSound';
 import { SOUND, type SoundState } from './soundModel';
 
 /**
@@ -13,7 +14,7 @@ export interface CarAudio {
   /** İlk kullanıcı girdisinde çağrılır; ses bağlamını kurar ya da uyandırır. */
   unlock(): void;
   /** Kare başına bir kez çağrılır; `impact` aynı kare içindeki en güçlü çarpmadır. */
-  update(sound: SoundState, impact: number): void;
+  update(sound: SoundState, impact: number, rivals?: readonly RivalSound[]): void;
   /** Sesi açar ya da kapatır; yeni durumu döndürür. */
   toggleMute(): boolean;
   readonly muted: boolean;
@@ -91,10 +92,11 @@ export function createCarAudio(): CarAudio {
         failed = true; // Ses kurulamadıysa oyun sessiz sürer.
       }
     },
-    update(sound, impact) {
+    update(sound, impact, rivals = []) {
       if (!graph || !context || context.state !== 'running') return;
       const now = context.currentTime;
       graph.apply(sound, now);
+      graph.rivals(rivals, now);
       // Art arda adımlara yayılan tek çarpma bir kez çalınır.
       if (impact > 0.02 && now - lastImpact > 0.12) {
         lastImpact = now;

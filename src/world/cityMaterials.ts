@@ -25,13 +25,20 @@ export type SurfaceName = keyof typeof SURFACES;
 export type SurfaceTextures = Record<SurfaceName, SurfaceTexture>;
 
 /** Doku takımlarını yükler. Biri bile yüklenemezse `null` döner; şehir dokusuz çizilir. */
-export async function loadSurfaceTextures(baseUrl: URL, anisotropy: number): Promise<SurfaceTextures | null> {
+export async function loadSurfaceTextures(
+  baseUrl: URL,
+  anisotropy: number,
+  onProgress?: (done: number, total: number) => void,
+): Promise<SurfaceTextures | null> {
   const loader = new THREE.TextureLoader();
+  const total = Object.keys(SURFACES).length * 3;
+  let done = 0;
   const load = async (name: SurfaceName, file: string, color: boolean) => {
     const map = await loader.loadAsync(new URL(`${name}/${file}.jpg`, baseUrl).href);
     map.wrapS = map.wrapT = THREE.RepeatWrapping;
     map.anisotropy = anisotropy;
     map.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    onProgress?.(++done, total);
     return map;
   };
   try {

@@ -48,16 +48,29 @@ export const SOUND = {
   master: 0.8,
   /** Motorun rölantideki ve kesicideki düzeyi; gazsız kayıtların gazlılara oranı. */
   engineIdleLevel: 0.5,
-  engineTopLevel: 0.9,
+  engineTopLevel: 0.85,
   engineOffLevel: 0.6,
   /** İki devir döngüsü arasındaki geçişin üssü: 0,5 eşit güç, 1 doğrusal. */
   crossfadePower: 0.7,
   /** Kesici devredeyken ateşlemenin kesilme sıklığı (Hz). */
   limiterRate: 13,
+  /** Motorun tiz süzgeci: gazsızken ve tam gazda kesim frekansı (Hz). */
+  engineToneClosed: 2600,
+  engineToneOpen: 12000,
+  /** Lastik çığlığının başladığı ve doyduğu kayma (0..1). */
+  squealStart: 0.12,
+  squealFull: 0.75,
   skidLevel: 0.6,
+  /** Sokak yankısının süresi (sn) ve düzeyi. */
+  reverbSeconds: 0.9,
+  reverbLevel: 0.16,
   rollLevel: 0.3,
   windLevel: 0.32,
   impactLevel: 1.4,
+  /** Rakip motorları: düzey, sesin yarıya indiği uzaklık (m) ve hiç duyulmadığı uzaklık (m). */
+  rivalLevel: 0.9,
+  rivalNear: 9,
+  rivalRange: 160,
 } as const;
 
 /** Sürüş fiziğinin motor durumu (`vehicle.engine()`). */
