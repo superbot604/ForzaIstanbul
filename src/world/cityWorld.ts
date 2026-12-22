@@ -13,6 +13,7 @@ import type { MeshData, TileGeometry } from './tileGeometry.ts';
 import { staleTiles, wantedTiles, type TileRef } from './tileSelection.ts';
 import type { TileRequest, TileResponse } from './tileWorker.ts';
 import { createTreeGeometry, createTreeInstances } from './treeMesh';
+import { createLampInstances, createLampKit } from './lampMesh';
 import type { GameWorld } from './world';
 
 /** Aracın çevresinde yüklü tutulan karo halkası. */
@@ -118,6 +119,7 @@ export async function createCityWorld(physics: RAPIER.World): Promise<GameWorld>
     }
   }
 
+  const lampKit = createLampKit();
   const treeGeometry = createTreeGeometry();
   const treeMaterial = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 });
 
@@ -164,6 +166,7 @@ export async function createCityWorld(physics: RAPIER.World): Promise<GameWorld>
     // Köprü çizgileri tabliyeden sonra boyanır.
     add(geometry.deckMarks, 'deckMarks', 1, false);
     if (geometry.trees.length) objects.push(createTreeInstances(geometry.trees, treeGeometry, treeMaterial));
+    if (geometry.lamps.length) objects.push(...createLampInstances(geometry.lamps, lampKit));
     for (const object of objects) scene.add(object);
 
     const { cells, heights } = geometry.terrainCollider;

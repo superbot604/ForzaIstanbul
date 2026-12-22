@@ -64,6 +64,9 @@ Bu depo tek bir oyun içerir: İstanbul'da geçen, tarayıcıda çalışan açı
   Deniz düz bir yüzeydir; dalga yalnızca malzemenin normalinde yaşar ve oyun mantığına girmez.
 - Ağaçlar karo geometrisinde dünya ızgarasına göre serpilir (aynı karo hep aynı ağaçları verir) ve
   ortak tek geometriyle, karo başına bir `InstancedMesh` olarak çizilir; çarpışmaları yoktur.
+- Sokak lambaları karo geometrisinde yol boyunca dizilir (`lamps`) ve `src/world/lampMesh.ts` ile örneklenmiş ağ olarak
+  çizilir. Gerçek ışık kaynağı değildirler: başlık ışır, zemine eklemeli bir ışık havuzu boyanır; ikisi de
+  `nightLevel` ile açılır. Çarpışmaları yoktur.
 - Fotoğraf dokuları `public/assets/textures/<ad>/{diff,nor,rough}.jpg` altındadır ve `SURFACES` tablosuna
   (ölçü ve ortalama renk) yazılır. Doku rengi ortalamasına bölünüp çarpan olarak kullanılır: yüzeyin rengi
   tepe noktası renginden gelir. Yatay yüzeyler dünya eksenlerinde örneklenir, doku koordinatı gerekmez.

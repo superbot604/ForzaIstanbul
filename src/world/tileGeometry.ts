@@ -56,6 +56,8 @@ export interface TileGeometry {
   deckMarks: MeshData | null;
   /** Ağaçlar: her biri için x, y, z ve ölçek. */
   trees: Float32Array;
+  /** Sokak lambaları, `LAMP_STRIDE` sayılık kayıtlar: x, y, z (direğin dibi), kolun baktığı yön (rad), zeminin eğimi (x ve z). */
+  lamps: Float32Array;
   collider: ColliderData | null;
   /** Aracın geri konabileceği yol noktaları (`roadRecovery.ts` biçiminde). */
   recovery: Float32Array;
@@ -134,6 +136,10 @@ const LINE_WIDTH = 0.15;
 const DASH_LENGTH = 3;
 const DASH_GAP = 6;
 /** Cephede bir pencere aralığının yaklaşık eni ve bir katın yüksekliği (m). */
+export const LAMP_STRIDE = 6;
+/** Sokak lambası: direkler arası uzaklık, ilk direğin yol başına uzaklığı, yol kenarından pay ve lamba konan en dar yol (m). */
+const LAMP = { spacing: 34, start: 11, offset: 1.05, minWidth: 5.5 } as const;
+
 /** Yaya geçidi: çizgi eni ve aralığı (yolun eni boyunca), uzunluğu (yol boyunca), yol kenarından pay (m). */
 const ZEBRA_STRIPE = 0.5;
 const ZEBRA_GAP = 0.5;
@@ -1265,6 +1271,35 @@ export function buildTileGeometry(tile: Tile, key: string): TileGeometry {
   scatterTrees(trees, height, wholeTile, OPEN_TREE_SPACING, OPEN_TREE_DENSITY, (x, z) =>
     coverAt(x, z) > 0.8 && free(x, z) && !greens.some((green) => within(green, x, z) && insideRing(green.ring, x, z)));
 
+  // Sokak lambaları: araç yollarının kaldırımında, iki yana sırayla; kavşağın içine ve binaya konmaz.
+  const lamps: number[] = [];
+  for (const entry of carRoads) {
+    const { road, line } = entry;
+    if (road.e || road.k === 'service' || road.k === 'motorway' || road.w < LAMP.minWidth) continue;
+    let travelled = 0;
+    let next: number = LAMP.start;
+    let index = 0;
+    for (let i = 0; i + 2 < line.length; i += 2) {
+      const ax = line[i]!, az = line[i + 1]!, bx = line[i + 2]!, bz = line[i + 3]!;
+      const length = Math.hypot(bx - ax, bz - az);
+      if (length < 1e-6) continue;
+      const dx = (bx - ax) / length, dz = (bz - az) / length;
+      for (; next <= travelled + length; next += LAMP.spacing, index++) {
+        const t = next - travelled;
+        const side = index % 2 === 0 ? 1 : -1;
+        const reach = road.w / 2 + LAMP.offset;
+        const x = ax + dx * t - dz * side * reach, z = az + dz * t + dx * side * reach;
+        if (x < originX || x >= originX + TILE_SIZE || z < originZ || z >= originZ + TILE_SIZE) continue;
+        if (carRoads.some((other) => other !== entry && within(other.box, x, z) && distanceToLine(other.line, x, z) < other.road.w / 2 + 0.6)) continue;
+        if (solids.some((solid) => within(solid, x, z) && insideRing(solid.ring, x, z))) continue;
+        const [nx, , nz] = terrainNormal(height, x, z);
+        // Kol yola bakar.
+        lamps.push(x, height(x, z), z, Math.atan2(dz * side, -dx * side), nx, nz);
+      }
+      travelled += length;
+    }
+  }
+
   return {
     key,
     centerX: originX + TILE_SIZE / 2,
@@ -1279,6 +1314,7 @@ export function buildTileGeometry(tile: Tile, key: string): TileGeometry {
     structures: structures.build(),
     deckMarks: deckMarks.build(),
     trees: new Float32Array(trees),
+    lamps: new Float32Array(lamps),
     collider: colliderIndices.length
       ? { vertices: new Float32Array(colliderVertices), indices: new Uint32Array(colliderIndices) }
       : null,
@@ -1288,7 +1324,7 @@ export function buildTileGeometry(tile: Tile, key: string): TileGeometry {
 
 /** Bir karo geometrisindeki, iş parçacıkları arasında kopyalanmadan taşınabilen tamponlar. */
 export function transferables(geometry: TileGeometry): ArrayBuffer[] {
-  const buffers: ArrayBuffer[] = [geometry.terrainCollider.heights.buffer as ArrayBuffer, geometry.recovery.buffer as ArrayBuffer, geometry.trees.buffer as ArrayBuffer];
+  const buffers: ArrayBuffer[] = [geometry.terrainCollider.heights.buffer as ArrayBuffer, geometry.recovery.buffer as ArrayBuffer, geometry.trees.buffer as ArrayBuffer, geometry.lamps.buffer as ArrayBuffer];
   for (const mesh of [geometry.terrain, geometry.sea, geometry.areas, geometry.pavements, geometry.roads, geometry.buildings, geometry.structures, geometry.deckMarks]) {
     if (mesh?.uvs) buffers.push(mesh.uvs.buffer as ArrayBuffer);
     if (mesh) buffers.push(mesh.positions.buffer as ArrayBuffer, mesh.normals.buffer as ArrayBuffer, mesh.colors.buffer as ArrayBuffer, mesh.indices.buffer as ArrayBuffer);
