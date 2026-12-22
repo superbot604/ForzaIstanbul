@@ -3,6 +3,8 @@ import {
   type Coords, type MapManifest, type Tile,
 } from '../tileFormat.ts';
 import { bridgeDecks, lowerUnderDecks, type BridgeDeck } from './bridges.ts';
+import { smoothRoads } from './smoothRoads.ts';
+import { findCrossings } from './crossings.ts';
 import { fitRoadsToBuildings } from './clearance.ts';
 import { addFootprints } from './footprints.ts';
 import { buildCoverGrid, encodeCover } from './groundCover.ts';
@@ -107,7 +109,7 @@ function pickSpawn(roads: readonly RoadFeature[], region: Rect, preferred?: stri
 export function buildTiles(source: MapFeatures, options: BuildOptions): BuiltMap {
   const { region } = options;
   // Yollar duvarlara sığdırılır, yolun üstünde duran binalar ayıklanır; sonraki her adım bunu kullanır.
-  const fitted = fitRoadsToBuildings(source.roads, source.buildings);
+  const fitted = fitRoadsToBuildings(smoothRoads(source.roads), source.buildings);
   // Eksik binalar yollar sığdırıldıktan sonra eklenir: kaba izler yolu daraltamaz, yola taşan iz alınmaz.
   const seaAreas = seaPolygons(source.coastlines, region).map((ring) => ({ kind: 'sea' as const, ring }));
   const filled = addFootprints(fitted.buildings, options.footprints ?? [], [...source.areas, ...seaAreas], fitted.roads);
@@ -146,6 +148,7 @@ export function buildTiles(source: MapFeatures, options: BuildOptions): BuiltMap
     ...features.barriers,
   ];
 
+  const crossings = findCrossings(features.roads).filter((c) => c.x >= region.minX && c.x < region.maxX && c.z >= region.minZ && c.z < region.maxZ);
   const tiles = new Map<string, Tile>();
   for (let tz = minZ; tz <= maxZ; tz++) {
     for (let tx = minX; tx <= maxX; tx++) {
@@ -189,6 +192,16 @@ export function buildTiles(source: MapFeatures, options: BuildOptions): BuiltMap
           });
         }
       }
+
+      const marks: number[] = [];
+      for (const crossing of crossings) {
+        if (tileIndex(crossing.x) !== tx || tileIndex(crossing.z) !== tz) continue;
+        marks.push(
+          Math.round((crossing.x - originX) / TILE_UNIT), Math.round((crossing.z - originZ) / TILE_UNIT),
+          Math.round(crossing.yaw * 100), Math.round(crossing.width * 10), Math.round(crossing.setback * 10),
+        );
+      }
+      if (marks.length) tile.c = marks;
 
       for (const building of features.buildings) {
         const [cx, cz] = centroid(building.ring);

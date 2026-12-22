@@ -31,6 +31,9 @@ Bu depo tek bir oyun içerir: İstanbul'da geçen, tarayıcıda çalışan açı
   uzantısını yazar.
 - Yol genişliği OpenStreetMap'te yoktur, türden tahmin edilir. Derleme sırasında `src/map/build/clearance.ts`
   yolu iki yanındaki duvarlara sığdırır ve araç yolunun üstünde duran binaları ayıklar: yol her zaman açıktır.
+- Yol çizgileri derlemede yumuşatılır (`src/map/build/smoothRoads.ts`): köşeler yaya çevrilir, başka yolla
+  paylaşılan noktalar ve uçlar yerinde kalır. Yaya geçitlerinin yeri derlemede yol ağından bulunur
+  (`src/map/build/crossings.ts`, karoda `c`); oyun yalnızca çizer ve şerit çizgisini geçitte keser.
 - OpenStreetMap'te eksik binalar açık bina izlerinden tamamlanır (`src/map/build/footprints.ts`, veri
   `npm run map:footprints`). Elle çizilmiş bina ve yol önceliklidir: çakışan iz alınmaz, yola taşan iz küçültülür.
 - Boş arazi beton değildir: derleme her karoya zemin örtüsü yazar (`g`, `src/map/build/groundCover.ts`);

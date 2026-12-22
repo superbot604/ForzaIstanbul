@@ -120,6 +120,8 @@ function wallCoords(): Vec2Node {
   return mix(vec2(along, positionWorld.y), positionWorld.xz, step(0.5, n.y));
 }
 
+/** Asfaltın iri lekelerinin gücü: yama ve aşınma izlenimi verir. */
+const ASPHALT_PATCHES = 0.16;
 const LAYER_SURFACES: readonly SurfaceName[] = ['grass', 'pavement', 'asphalt'];
 
 /**
@@ -138,7 +140,7 @@ function overlayMaterial(layer: number, detailed: boolean, textures: SurfaceText
     polygonOffsetUnits: -2 - layer * 2,
   });
   // Renk düğümü tepe noktası rengiyle çarpılır.
-  if (detailed && textures) applyGround(material, textures, LAYER_SURFACES[layer]!, 0.08, layer === 0 ? 0.5 : 0.35);
+  if (detailed && textures) applyGround(material, textures, LAYER_SURFACES[layer]!, layer === 2 ? ASPHALT_PATCHES : 0.08, layer === 0 ? 0.5 : 0.35);
   else if (detailed) material.colorNode = vec3(grain(0.07));
   return material;
 }
