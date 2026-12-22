@@ -8,6 +8,8 @@ export interface CarVisual {
   /** Gövdenin kökü; fizik gövdesinin konum ve dönüşü buna yazılır. */
   root: THREE.Group;
   setWheels(wheels: readonly WheelState[]): void;
+  /** Gövdeyi tekerleklere göre yatırır (rad): `roll` artı sağa, `pitch` artı öne. Yalnızca görünüştür. */
+  setLean(roll: number, pitch: number): void;
   /** Kodla modellenmiş gövde ve tekerleklerin yerine dosyadan yüklenen modeli koyar. */
   useModel(model: CarModel): void;
 }
@@ -48,7 +50,10 @@ export function createCarVisual(tuning: VehicleTuning, paintColor = 0x8f0b16): C
   const root = new THREE.Group();
   /** Kodla modellenmiş gövde; model yüklenince kaldırılır. */
   const shellGroup = new THREE.Group();
-  root.add(shellGroup);
+  /** Gövdenin tekerleklerden bağımsız yattığı düğüm. */
+  const bodyPivot = new THREE.Group();
+  root.add(bodyPivot);
+  bodyPivot.add(shellGroup);
   const half = tuning.chassisHalfExtents;
   const shell = buildCarBody(tuning);
 
@@ -144,11 +149,11 @@ export function createCarVisual(tuning: VehicleTuning, paintColor = 0x8f0b16): C
   return {
     root,
     useModel(model) {
-      root.remove(shellGroup);
+      bodyPivot.remove(shellGroup);
       // Boya değişince yeni gövde eskisinin yerini alır.
-      if (modelBody) root.remove(modelBody);
+      if (modelBody) bodyPivot.remove(modelBody);
       modelBody = model.body;
-      root.add(model.body);
+      bodyPivot.add(model.body);
       if (!model.wheel) return;
       wheels.forEach((wheel, index) => {
         wheel.clear();
@@ -157,6 +162,9 @@ export function createCarVisual(tuning: VehicleTuning, paintColor = 0x8f0b16): C
         if (index % 2 === 1) copy.rotation.y = Math.PI;
         wheel.add(copy);
       });
+    },
+    setLean(roll, pitch) {
+      bodyPivot.rotation.set(pitch, 0, roll);
     },
     setWheels(states) {
       states.forEach((state, i) => {

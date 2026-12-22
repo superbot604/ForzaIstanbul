@@ -15,7 +15,10 @@
     "map:dem": "node tools/build-map.mjs dem",
     "map:footprints": "node tools/build-map.mjs footprints",
     "map:backdrop": "node tools/build-map.mjs backdrop",
-    "map:build": "node tools/build-map.mjs build"
+    "map:build": "node tools/build-map.mjs build",
+    "audio:fetch": "python3 tools/audio/fetch_sounds.py",
+    "audio:build": "python3 tools/audio/build_engine.py && python3 tools/audio/build_fx.py",
+    "audio:render": "node tools/audio/render.mjs"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "0.21.0",

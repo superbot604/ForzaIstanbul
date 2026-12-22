@@ -73,6 +73,8 @@ interface DebugState {
   rivals: number;
   /** Ses modelinin seçtiği vites. */
   gear: number;
+  /** Ses kayıtlarının durumu (`CarAudio.status`). */
+  audio: string;
   /** Oyuncunun kredisi ve itibarı. */
   credits: number;
   reputation: number;
@@ -109,6 +111,7 @@ const state: DebugState = {
   position: 0,
   rivals: 0,
   gear: 1,
+  audio: 'bekliyor',
   credits: 0,
   reputation: 0,
   error: null,
@@ -162,6 +165,10 @@ async function loadEvents(mapUrl: URL | undefined): Promise<{ events: EventFile;
     return null;
   }
 }
+
+/** Bir m/s² ivmenin gövdeyi yatırdığı açı (rad). */
+const BODY_ROLL = 0.0042;
+const BODY_PITCH = 0.0026;
 
 async function start(): Promise<void> {
   const canvas = document.getElementById('game') as HTMLCanvasElement | null;
@@ -373,6 +380,10 @@ async function start(): Promise<void> {
   let hudTimer = 0;
   let hudFrames = 0;
   let resetHeld = false;
+  // Gövdenin görünen yatması ve kamera sarsıntısı için: aracın kendi eksenlerindeki ivmesi.
+  const feel = { last: null as { x: number; y: number; z: number } | null, forward: 0, left: 0, roll: 0, pitch: 0, impact: 0 };
+  const gearValue = document.getElementById('gear-value');
+  const revFill = document.getElementById('rev-fill');
   let worstFrame = 0;
   let worstTimer = 0;
 
@@ -380,6 +391,7 @@ async function start(): Promise<void> {
   function teleported(): void {
     carPose.snap();
     chase.snap();
+    feel.last = null;
     soundModel.reset();
   }
 
@@ -474,7 +486,20 @@ async function start(): Promise<void> {
 
     const velocity = vehicle.body.linvel();
     const yaw = vehicle.heading();
+    if (feel.last) {
+      const ax = (velocity.x - feel.last.x) / dt;
+      const az = (velocity.z - feel.last.z) / dt;
+      const jolt = Math.hypot(ax, (velocity.y - feel.last.y) / dt, az) * dt;
+      // Çarpma: bir adımda lastiklerin veremeyeceği kadar büyük hız değişimi.
+      feel.impact = Math.max(feel.impact, Math.min(1, Math.max(0, (jolt - 1.2) / 7)));
+      const blend = 1 - Math.exp(-7 * dt);
+      feel.forward += (Math.max(-14, Math.min(14, ax * Math.sin(yaw) + az * Math.cos(yaw))) - feel.forward) * blend;
+      feel.left += (Math.max(-14, Math.min(14, ax * Math.cos(yaw) - az * Math.sin(yaw))) - feel.left) * blend;
+    }
+    feel.last = { x: velocity.x, y: velocity.y, z: velocity.z };
     sound = soundModel.update(dt, {
+      engine: vehicle.engine(),
+      slip: vehicle.slip(),
       forwardSpeed: vehicle.forwardSpeed(),
       lateralSpeed: velocity.x * Math.cos(yaw) - velocity.z * Math.sin(yaw),
       velocity,
@@ -497,9 +522,18 @@ async function start(): Promise<void> {
   function render(alpha: number, frameDt: number): void {
     carPose.apply(car.root, alpha);
     car.setWheels(vehicle.wheelStates());
+    // Gövde virajda dışa yatar, frende öne, gazda arkaya eğilir (süspansiyonun üstüne, yalnızca görünüş).
+    const settle = 1 - Math.exp(-10 * frameDt);
+    feel.roll += (feel.left * BODY_ROLL - feel.roll) * settle;
+    feel.pitch += (-feel.forward * BODY_PITCH - feel.pitch) * settle;
+    car.setLean(feel.roll, feel.pitch);
     rivalCars.render(alpha);
 
-    chase.update(car.root.position, car.root.quaternion, vehicle.forwardSpeed(), frameDt);
+    chase.update(car.root.position, car.root.quaternion, vehicle.forwardSpeed(), frameDt, {
+      velocity: vehicle.body.linvel(),
+      impact: feel.impact,
+    });
+    feel.impact = 0;
     world.beforeRender(alpha, car.root.position, vehicle.body.linvel());
     const day = world.day.state();
     headlights.intensity = day.night > 0.4 ? HEADLIGHT_INTENSITY : 0;
@@ -520,6 +554,7 @@ async function start(): Promise<void> {
       minimap.draw(car.root.position.x, car.root.position.z, vehicle.heading(), director);
     }
     if (sound) audio.update(sound, pendingImpact);
+    state.audio = audio.status;
     pendingImpact = 0;
     pipeline.render();
     state.hour = day.hour;
@@ -529,6 +564,14 @@ async function start(): Promise<void> {
     state.frames++;
     state.speedKmh = vehicle.speedKmh();
     state.height = vehicle.body.translation().y;
+
+    // Devir çubuğu her karede yenilenir: vites geçişleri gözle izlenir.
+    const engine = vehicle.engine();
+    if (revFill) {
+      const rev = Math.min(1, engine.rpm / engine.redlineRpm);
+      revFill.style.transform = `scaleX(${rev.toFixed(3)})`;
+      revFill.classList.toggle('high', rev > 0.88);
+    }
 
     // Göstergeleri saniyede birkaç kez güncelle; her karede DOM'a yazmak gereksiz iş.
     hudTimer += frameDt;
@@ -544,6 +587,7 @@ async function start(): Promise<void> {
     state.tiles = world.tileCount();
     if (hudTimer >= 0.25) {
       if (speedValue) speedValue.textContent = state.speedKmh.toFixed(0);
+      if (gearValue) gearValue.textContent = engine.gear < 0 ? 'R' : String(engine.gear);
       if (hud) {
         const fps = hudFrames / hudTimer;
         const label =

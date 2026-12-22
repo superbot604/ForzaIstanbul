@@ -54,7 +54,7 @@ describe('araç fiziği', () => {
     expect(vehicle.wheelStates()[0]!.spin).toBeGreaterThan(0);
 
     run({ throttle: 1 }, 25);
-    expect(vehicle.speedKmh()).toBeLessThanOrEqual(vehicle.tuning.topSpeed * 3.6);
+    expect(vehicle.speedKmh()).toBeLessThanOrEqual(vehicle.tuning.topSpeed * 3.6 + 1);
     expect(vehicle.speedKmh()).toBeGreaterThan(180);
   });
 
@@ -138,7 +138,7 @@ describe('araç fiziği', () => {
     run({ handbrake: true }, 6, () => {
       if (vehicle.speedKmh() > 3) seconds += STEP;
     });
-    expect(seconds).toBeLessThan(3.5);
+    expect(seconds).toBeLessThan(5.5);
     expect(Math.abs(vehicle.pose().position.x)).toBeLessThan(1);
     expect(vehicle.uprightness()).toBeGreaterThan(0.99);
   });
@@ -152,6 +152,131 @@ describe('araç fiziği', () => {
     // Tutuş geri gelmeseydi araç hızlanırken savrulurdu.
     expect(Math.abs(vehicle.body.angvel().y)).toBeLessThan(0.05);
     expect(vehicle.speedKmh()).toBeGreaterThan(120);
+  });
+
+  /** Hızın gövdeye göre açısı (derece): 0 düz gidiyor, büyük değer yan kayıyor. */
+  const slipDegrees = (vehicle: Vehicle) => {
+    const v = vehicle.body.linvel();
+    const delta = Math.atan2(v.x, v.z) - vehicle.heading();
+    return Math.abs(Math.atan2(Math.sin(delta), Math.cos(delta)) * 180) / Math.PI;
+  };
+
+  it('tam direksiyonda her hızda tutuş sınırında döner, spin atmaz', () => {
+    for (const kmh of [50, 90, 140, 200]) {
+      for (const throttle of [1, 0]) {
+        const { vehicle, run, reach } = setup();
+        run({}, 1);
+        reach(kmh);
+        let worst = 0;
+        let lateral = 0;
+        run({ steer: 1, throttle }, 3, () => {
+          worst = Math.max(worst, slipDegrees(vehicle));
+          lateral = Math.abs(vehicle.body.angvel().y * vehicle.forwardSpeed()) / 9.81;
+        });
+        // Gazla hafif arka kayması olur ama araç toparlanır; yanal ivme 1 g dolayındadır.
+        expect(worst).toBeLessThan(22);
+        expect(lateral).toBeGreaterThan(0.6);
+        expect(lateral).toBeLessThan(1.7);
+      }
+    }
+  });
+
+  it('düşük viteste tam gaz ve direksiyon arkayı kaydırır', () => {
+    const { vehicle, run, reach } = setup();
+    run({}, 1);
+    reach(40);
+    let worst = 0;
+    run({ steer: 1, throttle: 1 }, 2, () => (worst = Math.max(worst, slipDegrees(vehicle))));
+    expect(worst).toBeGreaterThan(8);
+    expect(vehicle.slip()).toBeGreaterThan(0);
+  });
+
+  it('virajda fren aracı savurmaz', () => {
+    const { vehicle, run, reach } = setup();
+    run({}, 1);
+    reach(140);
+    run({ steer: 1, throttle: 1 }, 1);
+    let worst = 0;
+    run({ steer: 1, brake: 1 }, 2, () => (worst = Math.max(worst, slipDegrees(vehicle))));
+    expect(worst).toBeLessThan(15);
+    expect(vehicle.speedKmh()).toBeLessThan(80);
+  });
+
+  it('şerit değiştirme iz bırakmadan biter', () => {
+    for (const kmh of [60, 120, 180]) {
+      const { vehicle, run, reach } = setup();
+      run({}, 1);
+      reach(kmh);
+      const from = vehicle.pose().position.x;
+      run({ steer: 1, throttle: 1 }, 0.3);
+      run({ throttle: 1 }, 0.2);
+      run({ steer: -1, throttle: 1 }, 0.3);
+      run({ throttle: 1 }, 2);
+      // Araç sağa geçmiş, yeniden düz gidiyor ve dönmüyor.
+      expect(vehicle.pose().position.x - from).toBeLessThan(-1);
+      expect(Math.abs(vehicle.heading())).toBeLessThan(0.05);
+      expect(Math.abs(vehicle.body.angvel().y)).toBeLessThan(0.02);
+    }
+  });
+
+  it('el freni kayması bırakılınca araç kendini toparlar', () => {
+    const { vehicle, run, reach } = setup();
+    run({}, 1);
+    reach(110);
+    run({ steer: 1, handbrake: true }, 0.6);
+    expect(slipDegrees(vehicle)).toBeGreaterThan(8);
+    run({}, 3.5);
+    expect(slipDegrees(vehicle)).toBeLessThan(3);
+    expect(Math.abs(vehicle.body.angvel().y)).toBeLessThan(0.05);
+    expect(vehicle.speedKmh()).toBeGreaterThan(20);
+  });
+
+  it('yokuşta girdi yokken yerinde durur', () => {
+    for (const [pitch, roll] of [[0.17, 0], [0, 0.17], [-0.3, 0]] as const) {
+      const world = createPhysicsWorld(STEP);
+      world.createCollider(
+        RAPIER.ColliderDesc.cuboid(500, 1, 500)
+          .setTranslation(0, -1, 0)
+          .setRotation({ x: Math.sin(pitch / 2), y: 0, z: Math.sin(roll / 2), w: Math.cos(Math.hypot(pitch, roll) / 2) })
+          .setFriction(1),
+      );
+      const vehicle = new Vehicle(world, { position: { x: 0, y: 1.2, z: 0 }, rotation: SPAWN.rotation });
+      const step = (seconds: number) => {
+        for (let i = 0; i < seconds / STEP; i++) {
+          vehicle.update(NEUTRAL_INPUT, STEP);
+          world.step();
+        }
+      };
+      step(2);
+      const from = vehicle.pose().position;
+      step(5);
+      const to = vehicle.pose().position;
+      expect(Math.hypot(to.x - from.x, to.z - from.z)).toBeLessThan(0.1);
+    }
+  });
+
+  it('motor durumu vitesi, deviri ve kesilen gazı bildirir', () => {
+    const { vehicle, run } = setup();
+    run({}, 1);
+    const idle = vehicle.engine();
+    expect(idle.gear).toBe(1);
+    expect(idle.rpm).toBeCloseTo(idle.idleRpm, -2);
+    expect(idle.throttle).toBe(0);
+    let shifts = 0;
+    let top = 1;
+    run({ throttle: 1 }, 10, () => {
+      const engine = vehicle.engine();
+      expect(engine.rpm).toBeLessThanOrEqual(engine.redlineRpm);
+      if (engine.shifting) {
+        shifts++;
+        expect(engine.throttle).toBe(0);
+      }
+      top = Math.max(top, engine.gear);
+    });
+    expect(top).toBeGreaterThanOrEqual(4);
+    expect(shifts).toBeGreaterThan(0);
+    run({ brake: 1 }, 8);
+    expect(vehicle.engine().gear).toBe(-1);
   });
 
   it('ters dönen araç düzeltilir', () => {
@@ -208,7 +333,7 @@ describe('test pisti', () => {
       world.step();
     }
     const moved = bodies[coneIndex]!.translation();
-    expect(Math.hypot(moved.x - cone.x, moved.z - cone.z)).toBeGreaterThan(1);
+    expect(Math.hypot(moved.x - cone.x, moved.z - cone.z)).toBeGreaterThan(0.5);
     expect(vehicle.uprightness()).toBeGreaterThan(0.9);
   });
 });

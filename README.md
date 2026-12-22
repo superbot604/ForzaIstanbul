@@ -139,8 +139,9 @@ Sütunun altındaki halkaya girip **Enter** (oyun kolunda X) ile etkinlik başla
 - Etkinlikler `tools/build-map.mjs` içindeki `EVENTS` listesinde durak noktalarıyla tanımlanır; rota,
   kapılar ve hedef süreler harita derlenirken yol ağından üretilir (`public/map/events.json`).
 - `?event=sahil` oyunu o etkinliğin başlangıcında açar (deneme için).
-- **Ses:** motor (devir ve vites), lastik kayması, rüzgâr ve çarpma sesleri kodla üretilir; ses dosyası
-  yoktur. Ses ilk tuşa basınca açılır, **M** tuşu kapatır ve açar.
+- **Ses:** motor, lastik çığlığı, yol uğultusu, rüzgâr ve çarpma sesleri gerçek kayıtlardan çalınır (hepsi
+  CC0, `ASSETS.md`). Motor sesi devre göre kayıtlar arasında geçiş yapar; gaza basınca gazlı, bırakınca gazsız
+  kayıt duyulur. Ses ilk tuşa basınca yüklenir ve açılır, **M** tuşu kapatır ve açar.
 - **Şehir haritası:** **H** tuşu tam ekran haritayı açar: bütün yollar, etkinlikler, kazanılan madalyalar ve
   en iyi sonuçlar. Harita açıkken **1–9** o etkinliğin başlangıcına götürür.
 

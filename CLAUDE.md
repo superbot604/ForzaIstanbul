@@ -25,6 +25,11 @@ Bu depo tek bir oyun içerir: İstanbul'da geçen, tarayıcıda çalışan açı
 - Fizik Rapier ile yapılır ve çizimden bağımsızdır: `src/vehicle/vehicle.ts`, `src/vehicle/drive.ts`,
   `src/world/trackLayout.ts` ve `src/world/trackPhysics.ts` Three.js içe aktarmaz, böylece Node'da test edilir.
 - Araç yerel ekseni: +Z ileri, +Y yukarı, -X sağ. Araç sayıları yalnızca `src/config/vehicle.ts` içinde durur.
+- Fizik motorunun araç denetleyicisi yalnızca süspansiyonu çalıştırır; lastik kuvvetini `src/vehicle/tire.ts`
+  (kayma eğrisi, gaz ve frenle paylaşılan tutuş), itişi `src/vehicle/drivetrain.ts` (devir, vites) hesaplar.
+  İkisi de Three.js ve fizik motoru içe aktarmaz. Devir, vites ve lastik kayması yalnızca `vehicle.engine()`
+  ve `vehicle.slip()` üzerinden okunur (ses ve göstergeler ikinci bir hesap yapmaz). Sürüş davranışı
+  `tests/vehicle.test.ts` içindeki ölçülerle korunur; ayar değişince o testler yeniden bakılır.
 - Dünya ekseni: +X doğu, +Z güney, +Y yukarı; birim metre. Harita `tools/build-map.mjs` ile çevrimdışı
   derlenir; karo biçimi `src/map/tileFormat.ts` içindedir. `public/map/` elle düzenlenmez, yeniden üretilir.
 - `src/map/` ve karo geometrisi Node'dan da çalıştığı için kendi aralarındaki içe aktarmalarda `.ts`
@@ -73,14 +78,20 @@ Bu depo tek bir oyun içerir: İstanbul'da geçen, tarayıcıda çalışan açı
   Etkinliklerin rotası, kapıları ve yükseklikleri harita derlemesinde üretilir (`src/map/build/events.ts`,
   biçim `src/map/eventFormat.ts`); oyun rota bulmaz. Yeni etkinlik `tools/build-map.mjs` içindeki `EVENTS`
   listesine eklenir.
-- Sesler `src/audio/` altındadır ve kodla üretilir (ses dosyası yoktur): `soundModel.ts` fizik durumundan
-  devir, kayma, rüzgâr ve çarpma sayılarını çıkarır (Three.js ve tarayıcı içe aktarmaz, sabit adımda ilerler),
-  `carAudio.ts` bunları Web Audio ile çalar. Ses sayıları yalnızca `SOUND` tablosunda durur.
+- Sesler `src/audio/` altındadır ve gerçek kayıtlardan çalınır (`public/assets/audio/`, hepsi CC0, `ASSETS.md`
+  içinde kayıtlı). `soundModel.ts` fizik durumundan devir, yük, kayma, yol, rüzgâr ve çarpma sayılarını çıkarır
+  (Three.js ve tarayıcı içe aktarmaz, sabit adımda ilerler); devir ve vites fizikten (`SoundInput.engine`) gelirse
+  onu kullanır, ikinci bir hesap yapmaz. `engineMix.ts` devir döngüleri arasındaki geçişi hesaplar, `carGraph.ts`
+  Web Audio ağını kurar, `carAudio.ts` kayıtları yükler. Ses sayıları yalnızca `SOUND` tablosunda durur.
+  Kayıtlar `tools/audio/` ile üretilir (`npm run audio:fetch`, `audio:build`; Python, numpy ve ffmpeg ister);
+  `public/assets/audio/` ve `src/audio/engineLoops.ts` elle düzenlenmez. Motor döngüleri tam sayıda ateşleme içerir
+  ve aynı evreden başlar: oyunda hepsi aynı anda başlatılır, hızları devirle orantılı tutulur.
+  `npm run audio:render` örnek bir sürüşü dosyaya çalar; ses değişikliği bununla dinlenip ölçülür.
 - Rakipli yarışın ilk 48 metresi düz olmalıdır (kalkış dizilişi oraya kurulur); derleme bunu denetler.
 - Tam ekran harita `src/ui/cityMap.ts` içindedir: yol özetini (`roads.json`) bir kez ayrı tuvale çizer, her karede
   yalnızca işaretleri yeniler. Garaj ve harita aynı anda açık olmaz; ikisi de etkinlik sırasında kapanır.
-- Ham veri (`data/osm/`, `data/dem/`, `data/footprints/`) depoya girmez: `npm run map:fetch` (hepsini indirir),
-  `npm run map:dem`, `npm run map:footprints`, `npm run map:build`.
+- Ham veri (`data/osm/`, `data/dem/`, `data/footprints/`, `data/backdrop/`, `data/audio/`) depoya girmez: `npm run map:fetch`
+  (hepsini indirir), `npm run map:dem`, `npm run map:footprints`, `npm run map:backdrop`, `npm run map:build`.
 - Kare `src/render/pipeline.ts` üzerinden çizilir; kalite ayarlarının sayıları yalnızca
   `src/config/quality.ts` içinde durur. Yeni efekt bir kalite ayarına bağlanır ve Düşük ayarda kapalıdır.
 - Yol haritası ve fazların çıkış ölçütleri `README.md` içindedir.
