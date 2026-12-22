@@ -11,7 +11,7 @@ import { buildTileGeometry } from '../src/world/tileGeometry.ts';
  * üstünden ileri doğru ışın atılır. Yolu kesen bir köprü tabliyesi, korkuluk ya da bina ışını durdurur.
  * `MAP_DIR` başka bir harita klasörünü (ör. yayındaki sürümün indirilmiş kopyası) denetler.
  */
-const MAP_DIR = process.env.MAP_DIR ?? join(__dirname, '..', 'public', 'map');
+const MAP_DIR = process.env.MAP_DIR ?? join(process.cwd(), 'public', 'map');
 const read = <T>(name: string) => JSON.parse(readFileSync(join(MAP_DIR, name), 'utf8')) as T;
 
 /** Işının zeminden yüksekliği (m): tampon hizası. */
