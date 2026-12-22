@@ -33,7 +33,7 @@ import { applyUpgrades, PAINTS, UPGRADE_KINDS } from './game/garage';
 import { DEFAULT_TUNING } from './config/vehicle';
 import { tintCarModel, type CarModel } from './vehicle/carModel';
 import { createCarAudio } from './audio/carAudio';
-import { SoundModel, type SoundState } from './audio/soundModel';
+import { SoundModel, type EngineInput, type SoundState } from './audio/soundModel';
 
 /** Farların ışık şiddeti (kandela). */
 const HEADLIGHT_INTENSITY = 420;
@@ -73,6 +73,8 @@ interface DebugState {
   rivals: number;
   /** Ses modelinin seçtiği vites. */
   gear: number;
+  /** Ses kayıtlarının durumu (`CarAudio.status`). */
+  audio: string;
   /** Oyuncunun kredisi ve itibarı. */
   credits: number;
   reputation: number;
@@ -109,6 +111,7 @@ const state: DebugState = {
   position: 0,
   rivals: 0,
   gear: 1,
+  audio: 'bekliyor',
   credits: 0,
   reputation: 0,
   error: null,
@@ -474,7 +477,11 @@ async function start(): Promise<void> {
 
     const velocity = vehicle.body.linvel();
     const yaw = vehicle.heading();
+    // Devir, vites ve lastik kayması sürüş fiziğinde varsa oradan okunur; yoksa ses modeli hızdan tahmin eder.
+    const drivetrain = vehicle as { engine?: () => EngineInput; slip?: () => number };
     sound = soundModel.update(dt, {
+      engine: drivetrain.engine?.(),
+      slip: drivetrain.slip?.(),
       forwardSpeed: vehicle.forwardSpeed(),
       lateralSpeed: velocity.x * Math.cos(yaw) - velocity.z * Math.sin(yaw),
       velocity,
@@ -520,6 +527,7 @@ async function start(): Promise<void> {
       minimap.draw(car.root.position.x, car.root.position.z, vehicle.heading(), director);
     }
     if (sound) audio.update(sound, pendingImpact);
+    state.audio = audio.status;
     pendingImpact = 0;
     pipeline.render();
     state.hour = day.hour;
