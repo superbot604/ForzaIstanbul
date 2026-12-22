@@ -1,6 +1,7 @@
 import { ShapeUtils, Vector2 } from 'three';
 import { clipPolygon, type Point } from '../map/build/geometry.ts';
 import {
+  CROSSING_STRIDE, decodeCover,
   HEIGHT_CELL, HEIGHT_CELLS, TILE_SIZE, TILE_UNIT, decodeHeights, heightSampler,
   type AreaKind, type Coords, type RoadKind, type Tile,
 } from '../map/tileFormat.ts';
@@ -94,8 +95,14 @@ const ROAD_COLORS: Record<RoadKind, Color> = {
 /** Yolların boyanma sırası: önemli yol üstte kalır. */
 const ROAD_ORDER: readonly RoadKind[] = ['path', 'pedestrian', 'service', 'street', 'tertiary', 'secondary', 'primary', 'motorway'];
 
-const LAND_COLOR = hex(0xa8a294);
+const LAND_COLOR = hex(0x7b776f);
 const SEABED_COLOR = hex(0x4a5d68);
+/** Boş arazinin iki rengi: ot ve kuru toprak. */
+const OPEN_GRASS = hex(0x5c8a3a);
+const OPEN_EARTH = hex(0x7f8446);
+/** Boş araziye serpilen ağaçların ızgara aralığı (m) ve bir hücrede ağaç çıkma olasılığı. */
+const OPEN_TREE_SPACING = 13;
+const OPEN_TREE_DENSITY = 0.3;
 const PAVEMENT_COLOR = hex(0x8d8b86);
 const TUNNEL_COLOR = hex(0x1b1c1e);
 const LINE_COLOR = hex(0xd8d4c4);
@@ -124,6 +131,14 @@ const LINE_WIDTH = 0.15;
 const DASH_LENGTH = 3;
 const DASH_GAP = 6;
 /** Cephede bir pencere aralığının yaklaşık eni ve bir katın yüksekliği (m). */
+/** Yaya geçidi: çizgi eni ve aralığı (yolun eni boyunca), uzunluğu (yol boyunca), yol kenarından pay (m). */
+const ZEBRA_STRIPE = 0.5;
+const ZEBRA_GAP = 0.5;
+const ZEBRA_LENGTH = 3;
+const ZEBRA_MARGIN = 0.4;
+/** Şerit çizgisi geçidin bu kadar gerisinde kesilir (m). */
+const ZEBRA_CLEAR = 1.2;
+
 const FACADE_BAY = 2.7;
 export const FACADE_FLOOR = 3.1;
 /** Bundan kısa duvara pencere konmaz (m). */
@@ -628,13 +643,30 @@ function scatterTrees(out: number[], height: Sampler, area: Bounded, spacing: nu
 }
 
 /** Karonun arazi yüzeyi: her hücre iki üçgen. Deniz tabanı koyu renklidir. */
-function buildTerrain(builder: MeshBuilder, height: Sampler, originX: number, originZ: number): void {
+function buildTerrain(builder: MeshBuilder, height: Sampler, cover: Float32Array, originX: number, originZ: number): void {
   const nodes = HEIGHT_CELLS + 1;
   for (let j = 0; j < nodes; j++) {
     for (let i = 0; i < nodes; i++) {
       const x = originX + i * HEIGHT_CELL;
       const z = originZ + j * HEIGHT_CELL;
-      draped(builder, height, x, z, 0, height(x, z) < 0 ? SEABED_COLOR : LAND_COLOR);
+      if (height(x, z) < 0) {
+        draped(builder, height, x, z, 0, SEABED_COLOR);
+        continue;
+      }
+      // Boş arazi: ot ve kuru toprak, iri lekeler hâlinde. Şehir zeminine yaklaştıkça betona döner.
+      const open = cover[j * nodes + i]!;
+      const patch = 0.5 + 0.5 * Math.sin(x * 0.031 + Math.sin(z * 0.027) * 2.1) * Math.cos(z * 0.036 + Math.sin(x * 0.022) * 1.7);
+      const dry = Math.min(1, Math.max(0, patch * 0.8 + 0.4 * (cellRandom(Math.round(x / HEIGHT_CELL), Math.round(z / HEIGHT_CELL), 17) - 0.5)));
+      const wild: Color = [
+        OPEN_GRASS[0] + (OPEN_EARTH[0] - OPEN_GRASS[0]) * dry,
+        OPEN_GRASS[1] + (OPEN_EARTH[1] - OPEN_GRASS[1]) * dry,
+        OPEN_GRASS[2] + (OPEN_EARTH[2] - OPEN_GRASS[2]) * dry,
+      ];
+      draped(builder, height, x, z, 0, [
+        LAND_COLOR[0] + (wild[0] - LAND_COLOR[0]) * open,
+        LAND_COLOR[1] + (wild[1] - LAND_COLOR[1]) * open,
+        LAND_COLOR[2] + (wild[2] - LAND_COLOR[2]) * open,
+      ]);
     }
   }
   for (let j = 0; j < HEIGHT_CELLS; j++) {
@@ -656,13 +688,55 @@ function deckElevations(road: Tile['roads'][number]): number[] | null {
  * Arazi yükseklik ızgarasından kurulur; alanlar, kaldırımlar ve yollar araziye serilir. Serilen
  * katmanlar çizimde derinlik yazmadan sırayla boyanır, bu yüzden üst üste binince titreşmez.
  */
+interface Zebra { x: number; z: number; fx: number; fz: number; width: number; setback: number }
+
+function decodeCrossings(tile: Tile, originX: number, originZ: number): Zebra[] {
+  const out: Zebra[] = [];
+  const c = tile.c ?? [];
+  for (let i = 0; i + CROSSING_STRIDE <= c.length; i += CROSSING_STRIDE) {
+    const yaw = c[i + 2]! / 100;
+    out.push({
+      x: originX + c[i]! * TILE_UNIT, z: originZ + c[i + 1]! * TILE_UNIT,
+      fx: Math.sin(yaw), fz: Math.cos(yaw), width: c[i + 3]! / 10, setback: c[i + 4]! / 10,
+    });
+  }
+  return out;
+}
+
+/** Nokta bir geçidin üstünde ya da geçitle kavşak arasında mı: orada şerit çizgisi çizilmez. */
+function onCrossing(zebras: readonly Zebra[], x: number, z: number): boolean {
+  for (const zebra of zebras) {
+    const dx = x - zebra.x, dz = z - zebra.z;
+    const along = dx * zebra.fx + dz * zebra.fz;
+    if (along < -(ZEBRA_LENGTH / 2 + ZEBRA_CLEAR) || along > zebra.setback) continue;
+    if (Math.abs(dx * zebra.fz - dz * zebra.fx) < zebra.width / 2 + 0.2) return true;
+  }
+  return false;
+}
+
+/** Yaya geçidinin çizgilerini döşer: yolun eni boyunca dizilmiş, yol yönünde uzanan şeritler. */
+function addZebra(builder: MeshBuilder, height: Sampler, zebra: Zebra): void {
+  const span = zebra.width - ZEBRA_MARGIN * 2;
+  const count = Math.max(2, Math.floor((span + ZEBRA_GAP) / (ZEBRA_STRIPE + ZEBRA_GAP)));
+  const used = count * ZEBRA_STRIPE + (count - 1) * ZEBRA_GAP;
+  // Yola dik eksen.
+  const sx = zebra.fz, sz = -zebra.fx;
+  for (let k = 0; k < count; k++) {
+    const side = -used / 2 + ZEBRA_STRIPE / 2 + k * (ZEBRA_STRIPE + ZEBRA_GAP);
+    const cx = zebra.x + sx * side, cz = zebra.z + sz * side;
+    const half = ZEBRA_LENGTH / 2;
+    fillRibbon(builder, height, [cx - zebra.fx * half, cz - zebra.fz * half, cx + zebra.fx * half, cz + zebra.fz * half], ZEBRA_STRIPE, LINE_LIFT, LINE_COLOR, false);
+  }
+}
+
 export function buildTileGeometry(tile: Tile, key: string): TileGeometry {
   const originX = tile.x * TILE_SIZE;
   const originZ = tile.z * TILE_SIZE;
   const height = heightSampler(tile.x, tile.z, decodeHeights(tile.h));
 
   const terrain = new MeshBuilder();
-  buildTerrain(terrain, height, originX, originZ);
+  const cover = decodeCover(tile.g);
+  buildTerrain(terrain, height, cover, originX, originZ);
 
   // Fizik motoru yükseklikleri sütun sütun bekler: dizin = sütun (x) · (hücre + 1) + satır (z).
   const nodes = HEIGHT_CELLS + 1;
@@ -713,6 +787,8 @@ export function buildTileGeometry(tile: Tile, key: string): TileGeometry {
   }
   // Şerit çizgileri: zemindeki yollarda yol katmanına, köprülerde ayrı bir ağa.
   const deckMarks = new MeshBuilder();
+  const zebras = decodeCrossings(tile, originX, originZ);
+  for (const zebra of zebras) addZebra(roads, height, zebra);
   const carRoads = roadLines
     .filter(({ road }) => road.k !== 'pedestrian' && road.k !== 'path' && !road.t)
     .map((entry) => ({ ...entry, box: bounded(entry.line, entry.road.w / 2 + 0.3) }));
@@ -721,7 +797,7 @@ export function buildTileGeometry(tile: Tile, key: string): TileGeometry {
     if (road.k === 'service' || road.w < MARKING_MIN_WIDTH) continue;
     // Aynı düzeydeki başka bir yolun içinde kalan çizgi çizilmez.
     const blocked = (x: number, z: number) =>
-      carRoads.some((other) => other !== entry && !other.road.e === !road.e && within(other.box, x, z) && distanceToLine(other.line, x, z) < other.road.w / 2 + 0.3);
+      (!road.e && onCrossing(zebras, x, z)) || carRoads.some((other) => other !== entry && !other.road.e === !road.e && within(other.box, x, z) && distanceToLine(other.line, x, z) < other.road.w / 2 + 0.3);
     const elevations = deckElevations(road);
     if (elevations) addMarkings(deckMarks, (x, z) => heightAlongLine(line, elevations, x, z), line, road.k, road.w, DECK_LINE_LIFT, blocked);
     else addMarkings(roads, height, line, road.k, road.w, LINE_LIFT, blocked);
@@ -790,6 +866,17 @@ export function buildTileGeometry(tile: Tile, key: string): TileGeometry {
     if (area.k === 'forest') scatterTrees(trees, height, bounded(toWorld(area.p, originX, originZ)), FOREST_SPACING, 0.85, free);
     else if (area.k === 'park') scatterTrees(trees, height, bounded(toWorld(area.p, originX, originZ)), PARK_SPACING, 0.6, free);
   }
+
+  // Boş arazide seyrek ağaçlar: yalnızca tümüyle açık zeminde ve yeşil alanların dışında (orada zaten var).
+  const greens = tile.areas.filter((area) => area.k === 'forest' || area.k === 'park').map((area) => bounded(toWorld(area.p, originX, originZ)));
+  const coverAt = (x: number, z: number) => {
+    const i = Math.min(HEIGHT_CELLS, Math.max(0, Math.round((x - originX) / HEIGHT_CELL)));
+    const j = Math.min(HEIGHT_CELLS, Math.max(0, Math.round((z - originZ) / HEIGHT_CELL)));
+    return cover[j * (HEIGHT_CELLS + 1) + i]!;
+  };
+  const wholeTile = bounded([originX, originZ, originX + TILE_SIZE, originZ, originX + TILE_SIZE, originZ + TILE_SIZE, originX, originZ + TILE_SIZE]);
+  scatterTrees(trees, height, wholeTile, OPEN_TREE_SPACING, OPEN_TREE_DENSITY, (x, z) =>
+    coverAt(x, z) > 0.8 && free(x, z) && !greens.some((green) => within(green, x, z) && insideRing(green.ring, x, z)));
 
   return {
     key,

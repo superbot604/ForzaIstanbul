@@ -36,6 +36,18 @@ Bu depo tek bir oyun içerir: İstanbul'da geçen, tarayıcıda çalışan açı
   uzantısını yazar.
 - Yol genişliği OpenStreetMap'te yoktur, türden tahmin edilir. Derleme sırasında `src/map/build/clearance.ts`
   yolu iki yanındaki duvarlara sığdırır ve araç yolunun üstünde duran binaları ayıklar: yol her zaman açıktır.
+- Yol çizgileri derlemede yumuşatılır (`src/map/build/smoothRoads.ts`): köşeler yaya çevrilir, başka yolla
+  paylaşılan noktalar ve uçlar yerinde kalır. Yaya geçitlerinin yeri derlemede yol ağından bulunur
+  (`src/map/build/crossings.ts`, karoda `c`); oyun yalnızca çizer ve şerit çizgisini geçitte keser.
+- OpenStreetMap'te eksik binalar açık bina izlerinden tamamlanır (`src/map/build/footprints.ts`, veri
+  `npm run map:footprints`). Elle çizilmiş bina ve yol önceliklidir: çakışan iz alınmaz, yola taşan iz küçültülür.
+- Boş arazi beton değildir: derleme her karoya zemin örtüsü yazar (`g`, `src/map/build/groundCover.ts`);
+  yapıya ve yola uzak zemin ot ve toprak olur, üstüne seyrek ağaç serpilir.
+- Arka plan (`public/map/backdrop.json`, biçim `src/map/backdropFormat.ts`) derlemede üretilir
+  (`src/map/build/backdrop.ts`): bölgenin çevresindeki kaba arazi, bina kutuları, asma köprünün ekseni ve
+  yolların bölgeden çıktığı yerler. `src/world/backdrop.ts` bunları çizer; çarpışmaları yoktur. Bölge içindeki
+  kutular karosu yüklenince gizlenir. Aracın sınırı bölgenin kenarıdır; yol çıkışlarında bariyer durur.
+  Ham verisi `npm run map:backdrop` ve `npm run map:footprints` ile iner (`data/backdrop/`).
 - Zemin katmanları (alan, kaldırım, yol) araziye serilir ve derinlik yazmadan, `renderOrder` sırasıyla boyanır.
 - Yükseklik tek kaynaktan okunur: karodaki `h` ızgarası (`heightSampler`). Çizim ve fizik zemini aynı
   ızgaradan kurulur; yeni bir nesne zemine `heightSampler` ile oturtulur, elle yükseklik yazılmaz.
@@ -78,7 +90,8 @@ Bu depo tek bir oyun içerir: İstanbul'da geçen, tarayıcıda çalışan açı
 - Rakipli yarışın ilk 48 metresi düz olmalıdır (kalkış dizilişi oraya kurulur); derleme bunu denetler.
 - Tam ekran harita `src/ui/cityMap.ts` içindedir: yol özetini (`roads.json`) bir kez ayrı tuvale çizer, her karede
   yalnızca işaretleri yeniler. Garaj ve harita aynı anda açık olmaz; ikisi de etkinlik sırasında kapanır.
-- Ham veri (`data/osm/`, `data/dem/`, `data/audio/`) depoya girmez: `npm run map:fetch`, `npm run map:dem`, `npm run map:build`.
+- Ham veri (`data/osm/`, `data/dem/`, `data/footprints/`, `data/backdrop/`, `data/audio/`) depoya girmez: `npm run map:fetch`
+  (hepsini indirir), `npm run map:dem`, `npm run map:footprints`, `npm run map:backdrop`, `npm run map:build`.
 - Kare `src/render/pipeline.ts` üzerinden çizilir; kalite ayarlarının sayıları yalnızca
   `src/config/quality.ts` içinde durur. Yeni efekt bir kalite ayarına bağlanır ve Düşük ayarda kapalıdır.
 - Yol haritası ve fazların çıkış ölçütleri `README.md` içindedir.

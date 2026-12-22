@@ -120,6 +120,8 @@ function wallCoords(): Vec2Node {
   return mix(vec2(along, positionWorld.y), positionWorld.xz, step(0.5, n.y));
 }
 
+/** Asfaltın iri lekelerinin gücü: yama ve aşınma izlenimi verir. */
+const ASPHALT_PATCHES = 0.16;
 const LAYER_SURFACES: readonly SurfaceName[] = ['grass', 'pavement', 'asphalt'];
 
 /**
@@ -138,7 +140,7 @@ function overlayMaterial(layer: number, detailed: boolean, textures: SurfaceText
     polygonOffsetUnits: -2 - layer * 2,
   });
   // Renk düğümü tepe noktası rengiyle çarpılır.
-  if (detailed && textures) applyGround(material, textures, LAYER_SURFACES[layer]!, 0.08, layer === 0 ? 0.5 : 0.35);
+  if (detailed && textures) applyGround(material, textures, LAYER_SURFACES[layer]!, layer === 2 ? ASPHALT_PATCHES : 0.08, layer === 0 ? 0.5 : 0.35);
   else if (detailed) material.colorNode = vec3(grain(0.07));
   return material;
 }
@@ -239,7 +241,19 @@ export interface CityMaterialOptions {
 
 export function createCityMaterials({ surfaceDetail: detailed, water, textures }: CityMaterialOptions): CityMaterials {
   const terrain = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
-  if (detailed && textures) applyGround(terrain, textures, 'ground', 0.12, 0.4);
+  if (detailed && textures) {
+    applyGround(terrain, textures, 'ground', 0.12, 0.4);
+    // Boş arazi (tepe noktası rengi yeşile ya da toprağa dönük) beton yerine ot dokusu alır.
+    // Şehir zemini griye yakındır; ot ve toprak renklidir. Ayrım rengin doygunluğundan yapılır.
+    const tone = vertexColor().rgb;
+    const high = tone.r.max(tone.g).max(tone.b);
+    const low = tone.r.min(tone.g).min(tone.b);
+    const wild = smoothstep(0.32, 0.5, high.sub(low).div(high.max(0.001)));
+    const grass = sample(textures, 'grass', positionWorld.xz);
+    const coarse = float(1).add(mx_noise_float(vec3(positionWorld.xz.mul(0.06), 0)).mul(0.18));
+    terrain.colorNode = mix(terrain.colorNode as THREE.Node<'vec3'>, grass.tint.mul(coarse), wild);
+    terrain.roughnessNode = mix(terrain.roughnessNode as THREE.Node<'float'>, grass.roughness, wild);
+  }
   else if (detailed) terrain.colorNode = vec3(grain(0.11));
   const structures = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
   if (detailed && textures) {

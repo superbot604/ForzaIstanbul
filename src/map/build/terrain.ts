@@ -34,7 +34,7 @@ export interface CarveRoad {
 /** Karadaki en alçak zemin (m): kıyı, deniz yüzeyinin biraz üstünde kalır. */
 const MIN_LAND = 1.2;
 
-function sampleDem(dem: DemGrid, lat: number, lon: number): number {
+export function sampleDem(dem: DemGrid, lat: number, lon: number): number {
   const px = ((lon - dem.west) / (dem.east - dem.west)) * dem.width - 0.5;
   const py = ((dem.north - lat) / (dem.north - dem.south)) * dem.height - 0.5;
   const x = Math.min(dem.width - 1, Math.max(0, px));

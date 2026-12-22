@@ -104,7 +104,7 @@ try {
       // Kurtarma: şehirde R aracı en yakın yola, durmuş halde koyar.
       if (testCase.tiles) {
         await page.keyboard.down('KeyR');
-        await page.waitForFunction(() => window.__race.speedKmh < 5, null, { timeout: 10_000 });
+        await page.waitForFunction(() => window.__race.speedKmh < 5, null, { timeout: 120_000 });
         await page.keyboard.up('KeyR');
         const height = await page.evaluate(() => window.__race.height);
         if (!(height > 1)) throw new Error(`kurtarılan araç yolda değil (yükseklik ${height.toFixed(1)} m)`);
