@@ -25,6 +25,11 @@ Bu depo tek bir oyun içerir: İstanbul'da geçen, tarayıcıda çalışan açı
 - Fizik Rapier ile yapılır ve çizimden bağımsızdır: `src/vehicle/vehicle.ts`, `src/vehicle/drive.ts`,
   `src/world/trackLayout.ts` ve `src/world/trackPhysics.ts` Three.js içe aktarmaz, böylece Node'da test edilir.
 - Araç yerel ekseni: +Z ileri, +Y yukarı, -X sağ. Araç sayıları yalnızca `src/config/vehicle.ts` içinde durur.
+- Fizik motorunun araç denetleyicisi yalnızca süspansiyonu çalıştırır; lastik kuvvetini `src/vehicle/tire.ts`
+  (kayma eğrisi, gaz ve frenle paylaşılan tutuş), itişi `src/vehicle/drivetrain.ts` (devir, vites) hesaplar.
+  İkisi de Three.js ve fizik motoru içe aktarmaz. Devir, vites ve lastik kayması yalnızca `vehicle.engine()`
+  ve `vehicle.slip()` üzerinden okunur (ses ve göstergeler ikinci bir hesap yapmaz). Sürüş davranışı
+  `tests/vehicle.test.ts` içindeki ölçülerle korunur; ayar değişince o testler yeniden bakılır.
 - Dünya ekseni: +X doğu, +Z güney, +Y yukarı; birim metre. Harita `tools/build-map.mjs` ile çevrimdışı
   derlenir; karo biçimi `src/map/tileFormat.ts` içindedir. `public/map/` elle düzenlenmez, yeniden üretilir.
 - `src/map/` ve karo geometrisi Node'dan da çalıştığı için kendi aralarındaki içe aktarmalarda `.ts`

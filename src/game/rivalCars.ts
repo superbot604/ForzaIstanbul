@@ -56,7 +56,7 @@ export function createRivalCars(scene: THREE.Scene, physics: RAPIER_TYPES.World,
     physics.createCollider(RAPIER.ColliderDesc.cuboid(half.x, half.y, half.z), body);
     const wheels: WheelState[] = [];
     for (const z of [tuning.axleFrontZ, tuning.axleRearZ]) {
-      for (const x of [tuning.halfTrack, -tuning.halfTrack]) wheels.push({ x, y: wheelY, z, steering: 0, spin: 0, grounded: true });
+      for (const x of [tuning.halfTrack, -tuning.halfTrack]) wheels.push({ x, y: wheelY, z, steering: 0, spin: 0, grounded: true, slide: 0 });
     }
     visual.setWheels(wheels);
     slots.push({
