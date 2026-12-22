@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { TILE_SIZE, type MapManifest } from '../map/tileFormat.ts';
+import { TILE_SIZE, tileIndex, type MapManifest } from '../map/tileFormat.ts';
 import type { Quality } from '../config/quality';
 import { QUALITY } from '../config/quality';
 import { RAPIER } from '../physics/world';
@@ -12,7 +12,7 @@ import { nearestRecoveryPoint } from './roadRecovery.ts';
 import type { MeshData, TileGeometry } from './tileGeometry.ts';
 import { staleTiles, wantedTiles, type TileRef } from './tileSelection.ts';
 import type { TileRequest, TileResponse } from './tileWorker.ts';
-import { createTreeGeometries, createTreeMeshes } from './treeMesh';
+import { createFarTreeGeometries, createTreeGeometries, createTreeMeshes } from './treeMesh';
 import { createLampInstances, createLampKit } from './lampMesh';
 import type { GameWorld } from './world';
 
@@ -20,6 +20,14 @@ import type { GameWorld } from './world';
 const LOAD_RADIUS = 3;
 /** Bu halkanın dışına düşen karolar atılır; yükleme halkasından geniş olması gidip gelmeyi önler. */
 const UNLOAD_RADIUS = 4;
+/**
+ * Ayrıntı halkaları, aracın karosundan karo sayısıyla. Gölgeyi yalnızca `shadow` halkasına kadarki
+ * karolar düşürür (gölge uzaklığı bir karo boyu kadardır); ağaçlar o halkadan sonra sade çizilir,
+ * sokak lambaları `lamps` halkasından sonra çizilmez.
+ */
+const DETAIL_RINGS = { shadow: 1, lamps: 2 } as const;
+/** Gölgelerin çizildiği uzaklık (m): gölge düşüren halkanın araca en yakın kenarı bir karo ötededir. */
+const SHADOW_DISTANCE = 260;
 /** Aynı anda işçide bekleyen en çok karo. */
 const MAX_PENDING = 3;
 /** Pusun başladığı ve her şeyi örttüğü uzaklık (m). Karşı kıyı ve köprü pusun içinden seçilir. */
@@ -69,7 +77,7 @@ export async function createCityWorld(physics: RAPIER.World): Promise<GameWorld>
   const available = new Set(manifest.tiles);
 
   const scene = new THREE.Scene();
-  const environment = createEnvironment(scene, { shadowDistance: 320, fogNear: FOG_NEAR, fogFar: FOG_FAR });
+  const environment = createEnvironment(scene, { shadowDistance: SHADOW_DISTANCE, fogNear: FOG_NEAR, fogFar: FOG_FAR });
 
   // İki malzeme takımı: ayrıntılı (pencere deseni, zemin dokusu) ve yalın. Kalite ayarı seçer.
   // Kalite ayarına göre malzeme takımı; aynı seçenekler aynı takımı paylaşır.
@@ -121,6 +129,7 @@ export async function createCityWorld(physics: RAPIER.World): Promise<GameWorld>
 
   const lampKit = createLampKit();
   const treeGeometries = createTreeGeometries();
+  const farTreeGeometries = createFarTreeGeometries();
   const treeMaterial = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 });
 
   const loaded = new Map<string, LoadedTile>();
@@ -165,8 +174,25 @@ export async function createCityWorld(physics: RAPIER.World): Promise<GameWorld>
     add(geometry.structures, 'structures', 0, true);
     // Köprü çizgileri tabliyeden sonra boyanır.
     add(geometry.deckMarks, 'deckMarks', 1, false);
-    if (geometry.trees.length) objects.push(...createTreeMeshes(geometry.trees, treeGeometries, treeMaterial));
-    if (geometry.lamps.length) objects.push(...createLampInstances(geometry.lamps, lampKit));
+    for (const mesh of objects) if (mesh.castShadow) mesh.userData.detail = 'shadow';
+    if (geometry.trees.length) {
+      for (const mesh of createTreeMeshes(geometry.trees, treeGeometries, treeMaterial)) {
+        mesh.userData.detail = 'near';
+        objects.push(mesh);
+      }
+      for (const mesh of createTreeMeshes(geometry.trees, farTreeGeometries, treeMaterial)) {
+        mesh.castShadow = false;
+        mesh.userData.detail = 'far';
+        objects.push(mesh);
+      }
+    }
+    if (geometry.lamps.length) {
+      for (const mesh of createLampInstances(geometry.lamps, lampKit)) {
+        mesh.userData.detail = 'lamp';
+        objects.push(mesh);
+      }
+    }
+    applyDetail(objects, ringOf(ref));
     for (const object of objects) scene.add(object);
 
     const { cells, heights } = geometry.terrainCollider;
@@ -186,6 +212,22 @@ export async function createCityWorld(physics: RAPIER.World): Promise<GameWorld>
     backdrop?.setTileLoaded(ref.key, true);
   }
 
+  /** Aracın bulunduğu karo; ayrıntı halkaları buna göre hesaplanır. */
+  let detailX = Number.NaN;
+  let detailZ = Number.NaN;
+  const ringOf = (tile: TileRef) => (Number.isNaN(detailX) ? 0 : Math.max(Math.abs(tile.x - detailX), Math.abs(tile.z - detailZ)));
+  /** Karonun ağlarını uzaklık halkasına göre ayarlar: uzak karo gölge düşürmez, ağacı sadedir. */
+  function applyDetail(objects: readonly THREE.Mesh[], ring: number): void {
+    const near = ring <= DETAIL_RINGS.shadow;
+    for (const mesh of objects) {
+      const detail = mesh.userData.detail as 'shadow' | 'near' | 'far' | 'lamp' | undefined;
+      if (detail === 'shadow') mesh.castShadow = near;
+      else if (detail === 'near') mesh.visible = near;
+      else if (detail === 'far') mesh.visible = !near;
+      else if (detail === 'lamp') mesh.visible = ring <= DETAIL_RINGS.lamps;
+    }
+  }
+
   function detach(tile: LoadedTile): void {
     for (const object of tile.objects) {
       scene.remove(object);
@@ -199,6 +241,13 @@ export async function createCityWorld(physics: RAPIER.World): Promise<GameWorld>
   }
 
   function stream(x: number, z: number, heading: { x: number; z: number }): void {
+    const tileX = tileIndex(x);
+    const tileZ = tileIndex(z);
+    if (tileX !== detailX || tileZ !== detailZ) {
+      detailX = tileX;
+      detailZ = tileZ;
+      for (const tile of loaded.values()) applyDetail(tile.objects, ringOf(tile));
+    }
     const next = finished.shift();
     if (next) attach(next);
 

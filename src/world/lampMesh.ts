@@ -82,7 +82,8 @@ export function createLampInstances(lamps: Float32Array, kit: LampKit): THREE.In
     mesh.instanceMatrix.needsUpdate = true;
     mesh.computeBoundingSphere();
   }
-  poles.castShadow = true;
+  // Direk incedir; gölgesi seçilmez, gölge geçişlerine yük olur.
+  poles.castShadow = false;
   pools.renderOrder = 2;
   return [poles, heads, pools];
 }
