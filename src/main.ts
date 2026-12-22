@@ -24,6 +24,7 @@ import { EventDirector } from './game/eventDirector';
 import { Progress, parseSave } from './game/progress';
 import { createEventMarkers, type EventMarkers } from './game/eventMarkers';
 import { createRivalCars } from './game/rivalCars';
+import { rivalPose } from './game/rivals';
 import type { EventFile, RoadOverview } from './map/eventFormat';
 import { createMinimap, type Minimap } from './ui/minimap';
 import { createCityMap, type CityMap } from './ui/cityMap';
@@ -33,6 +34,7 @@ import { applyUpgrades, PAINTS, UPGRADE_KINDS } from './game/garage';
 import { DEFAULT_TUNING } from './config/vehicle';
 import { tintCarModel, type CarModel } from './vehicle/carModel';
 import { createCarAudio } from './audio/carAudio';
+import { RivalSoundModel, type RivalSound } from './audio/rivalSound';
 import { SoundModel, type SoundState } from './audio/soundModel';
 import { createLoadingScreen, skipsWelcome } from './ui/loadingScreen';
 
@@ -283,6 +285,8 @@ async function start(): Promise<void> {
   const soundModel = new SoundModel();
   let sound: SoundState | null = null;
   let pendingImpact = 0;
+  const rivalSoundModel = new RivalSoundModel();
+  let rivalSounds: RivalSound[] = [];
   window.addEventListener('keydown', (event) => {
     audio.unlock();
     if (event.code === 'KeyM' && !event.repeat) audio.toggleMute();
@@ -524,6 +528,19 @@ async function start(): Promise<void> {
       topSpeed: vehicle.tuning.topSpeed,
     });
     pendingImpact = Math.max(pendingImpact, sound.impact);
+    // Rakiplerin motor sesi: dinleyici oyuncunun aracıdır.
+    const racePath = director.run?.path;
+    if (racePath) {
+      const here = vehicle.body.translation();
+      const sources = director.run!.rivals.map((rival) => {
+        const pose = rivalPose(racePath, rival);
+        return { x: pose.x, z: pose.z, yaw: pose.yaw, speed: rival.speed };
+      });
+      rivalSounds = rivalSoundModel.update(dt, { x: here.x, z: here.z, yaw, speed: vehicle.forwardSpeed() }, sources, vehicle.tuning.topSpeed);
+    } else if (rivalSounds.length > 0) {
+      rivalSounds = [];
+      rivalSoundModel.reset();
+    }
     state.gear = sound.gear;
     state.steps++;
     const run = director.run;
@@ -568,7 +585,7 @@ async function start(): Promise<void> {
       minimapTimer = 0;
       minimap.draw(car.root.position.x, car.root.position.z, vehicle.heading(), director);
     }
-    if (sound) audio.update(sound, pendingImpact);
+    if (sound) audio.update(sound, pendingImpact, rivalSounds);
     state.audio = audio.status;
     pendingImpact = 0;
     pipeline.render();

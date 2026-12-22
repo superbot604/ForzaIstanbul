@@ -97,7 +97,11 @@ Bu depo tek bir oyun içerir: İstanbul'da geçen, tarayıcıda çalışan açı
   Kayıtlar `tools/audio/` ile üretilir (`npm run audio:fetch`, `audio:build`; Python, numpy ve ffmpeg ister);
   `public/assets/audio/` ve `src/audio/engineLoops.ts` elle düzenlenmez. Motor döngüleri tam sayıda ateşleme içerir
   ve aynı evreden başlar: oyunda hepsi aynı anda başlatılır, hızları devirle orantılı tutulur.
-  `npm run audio:render` örnek bir sürüşü dosyaya çalar; ses değişikliği bununla dinlenip ölçülür.
+  Çıkış stereodur: motor ortada, yol ve rüzgâr iki yanda; motor, lastik ve çarpmalar sokak yankısına gider.
+  Rakiplerin motor sesi `rivalSound.ts` içinde hesaplanır (Three.js içe aktarmaz): devir hızdan tahmin edilir,
+  düzey, yön, perde kayması ve boğukluk oyuncunun aracına göre bulunur.
+  `npm run audio:render` oyunun kendi sürüş fiziğiyle örnek bir sürüşü dosyaya çalar ve adım adım devir, vites,
+  kayma kaydı yazar; ses değişikliği bununla dinlenip ölçülür.
 - Rakipli yarışın ilk 48 metresi düz olmalıdır (kalkış dizilişi oraya kurulur); derleme bunu denetler.
 - Yükleme ve karşılama ekranı `index.html` içindedir (betik inmeden görünür); `src/ui/loadingScreen.ts` ilerlemeyi yazar
   ve ilk kareler çizilince bir tuş bekler. Yeni uzun yükleme adımı `loading.progress` ile bildirilir. `?event=`,
