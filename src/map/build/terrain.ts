@@ -29,6 +29,8 @@ export interface CarveRoad {
   width: number;
   bridge: boolean;
   tunnel: boolean;
+  /** Yolun çözülmüş kesiti (`roadProfiles.ts`); yoksa kesit araziden, boyuna yumuşatılarak okunur. */
+  profile?: { points: readonly Point[]; heights: readonly number[] } | null;
 }
 
 /** Karadaki en alçak zemin (m): kıyı, deniz yüzeyinin biraz üstünde kalır. */
@@ -174,10 +176,10 @@ export function carveRoads(grid: HeightGrid, roads: readonly CarveRoad[]): Heigh
 
   for (const road of roads) {
     if (road.tunnel || road.bridge || road.line.length < 2) continue;
-    const points = resample(road.line, STEP);
+    const points = road.profile ? road.profile.points : resample(road.line, STEP);
     const raw = points.map(([x, z]) => sampleGrid(grid, x, z));
     const window = Math.round(PROFILE_WINDOW / STEP);
-    const profile = raw.map((_, i) => {
+    const profile = road.profile ? road.profile.heights : raw.map((_, i) => {
       let total = 0;
       let count = 0;
       for (let k = Math.max(0, i - window); k <= Math.min(raw.length - 1, i + window); k++) {
@@ -221,6 +223,39 @@ export function carveRoads(grid: HeightGrid, roads: readonly CarveRoad[]): Heigh
       const target = sum[node]! / weightSum[node]!;
       data[node] = data[node]! + (target - data[node]!) * strongest[node]!;
     }
+  }
+  return { ...grid, data };
+}
+
+/**
+ * Yol yüzeyini son kez kesite oturtur. Köprü altının indirilmesi, kıyı ve bölge sınırı düzeltmeleri
+ * yolun bir yanını bozabilir (yol yana yatar ya da kenarında basamak açılır); sürülen yüzey her
+ * durumda kesitin düzeyinde kalır. Deniz tabanına inmiş düğümlere dokunulmaz.
+ */
+export function pinRoads(grid: HeightGrid, roads: readonly CarveRoad[]): HeightGrid {
+  /** Yol kenarından bu kadar öteye kadar zemin sabitlenir (m). */
+  const MARGIN = 2.5;
+  const sum = new Float32Array(grid.data.length);
+  const count = new Float32Array(grid.data.length);
+  for (const road of roads) {
+    if (road.tunnel || road.bridge || !road.profile) continue;
+    const reach = road.width / 2 + MARGIN;
+    const span = Math.ceil(reach / grid.cell);
+    road.profile.points.forEach(([x, z], index) => {
+      const ci = Math.round((x - grid.originX) / grid.cell);
+      const cj = Math.round((z - grid.originZ) / grid.cell);
+      for (let j = Math.max(0, cj - span); j <= Math.min(grid.rows - 1, cj + span); j++) {
+        for (let i = Math.max(0, ci - span); i <= Math.min(grid.cols - 1, ci + span); i++) {
+          if (Math.hypot(grid.originX + i * grid.cell - x, grid.originZ + j * grid.cell - z) > reach) continue;
+          sum[j * grid.cols + i] = sum[j * grid.cols + i]! + road.profile!.heights[index]!;
+          count[j * grid.cols + i] = count[j * grid.cols + i]! + 1;
+        }
+      }
+    });
+  }
+  const data = new Float32Array(grid.data);
+  for (let node = 0; node < data.length; node++) {
+    if (count[node]! > 0 && data[node]! >= MIN_LAND - 0.01) data[node] = Math.max(MIN_LAND, sum[node]! / count[node]!);
   }
   return { ...grid, data };
 }

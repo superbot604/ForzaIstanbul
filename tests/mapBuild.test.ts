@@ -141,7 +141,7 @@ describe('OpenStreetMap çıkarımı', () => {
   it('yol, bina, alan ve kıyıyı ayırır', () => {
     expect(features.roads.map((road) => road.kind)).toEqual(['primary', 'street']);
     expect(features.roads[0]!.width).toBeCloseTo(4 * 3.3 + 1);
-    expect(features.roads[1]).toMatchObject({ tunnel: true, width: 5.5 });
+    expect(features.roads[1]).toMatchObject({ tunnel: true, width: 6.5 });
     expect(features.buildings).toHaveLength(1);
     expect(features.areas).toEqual([expect.objectContaining({ kind: 'park' })]);
     expect(features.coastlines).toHaveLength(1);

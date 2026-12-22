@@ -2,7 +2,8 @@ import {
   HEIGHT_CELL, TILE_FORMAT_VERSION, TILE_SIZE, TILE_UNIT, encodeHeights, tileIndex, tileKey,
   type Coords, type MapManifest, type Tile,
 } from '../tileFormat.ts';
-import { bridgeDecks, cutUnderpasses, findUnderpasses, lowerUnderDecks, raiseOverRoads, underpassFaults, type BridgeDeck } from './bridges.ts';
+import { bridgeDecks, deckHeightAt, findUnderpasses, lowerUnderDecks, raiseOverRoads, underpassFaults, UNDERPASS, type BridgeDeck } from './bridges.ts';
+import { buildRoadNetwork, lowerNetworkAt, roadProfile, solveRoadNetwork } from './roadProfiles.ts';
 import { smoothRoads } from './smoothRoads.ts';
 import { findCrossings } from './crossings.ts';
 import { fitRoadsToBuildings } from './clearance.ts';
@@ -21,7 +22,7 @@ import {
 } from './geometry.ts';
 import { stableUnit, type MapFeatures, type RoadFeature } from './osm.ts';
 import {
-  applySea, carveRoads, createHeightGrid, flatGrid, removeSpikes, sampleDem, sampleGrid, sinkOutside, smoothGrid, tileHeights,
+  applySea, carveRoads, pinRoads, createHeightGrid, flatGrid, removeSpikes, sampleDem, sampleGrid, sinkOutside, smoothGrid, tileHeights,
   type DemGrid, type HeightGrid,
 } from './terrain.ts';
 import { heightAlongLine } from '../lineHeight.ts';
@@ -145,18 +146,39 @@ export function buildTiles(source: MapFeatures, options: BuildOptions): BuiltMap
   let heights: HeightGrid = options.dem
     ? smoothGrid(createHeightGrid(removeSpikes(options.dem), createProjection(options.origin), tileRange), DEM_SMOOTHING)
     : flatGrid(tileRange, 2);
-  const carved = features.roads
-    .filter((road) => road.kind !== 'path' && !(road.tunnel && road.kind === 'pedestrian'))
-    .map((road) => ({ line: road.line, width: road.width, bridge: road.bridge, tunnel: false }));
-  heights = carveRoads(heights, carved);
+  // Yollar önce ağ olarak çözülür: boyuna yumuşak, eğimi sınırlı, yan yana şeritlerde eşit düzeyli bir kesit.
+  const natural = heights;
+  const surfaced = features.roads.filter((road) => road.kind !== 'path' && !road.bridge && !(road.tunnel && road.kind === 'pedestrian'));
+  const network = buildRoadNetwork(surfaced, (x, z) => sampleGrid(natural, x, z));
+  solveRoadNetwork(network);
+  const carve = () =>
+    features.roads
+      .filter((road) => road.kind !== 'path' && !(road.tunnel && road.kind === 'pedestrian'))
+      .map((road) => ({ line: road.line, width: road.width, bridge: road.bridge, tunnel: false, profile: road.bridge ? null : roadProfile(network, road.id) }));
   // Köprüler araziden bağımsızdır: tabliye yükseklikleri yollara oturmuş zeminden hesaplanır.
-  const ground = heights;
-  const decks = new Map<number, BridgeDeck>();
-  for (const deck of bridgeDecks(features.roads, (x, z) => sampleGrid(ground, x, z))) decks.set(deck.road.id, deck);
+  const ground = carveRoads(natural, carve());
+  const groundAt = (x: number, z: number) => sampleGrid(ground, x, z);
   // Köprünün altından geçen yollar: tabliye yükseltilir, yetmediği yerde alttaki yol yarmaya alınır.
+  {
+    const first = bridgeDecks(features.roads, groundAt);
+    const crossings = findUnderpasses(first, features.roads);
+    raiseOverRoads(first, crossings, groundAt);
+    for (const under of crossings) {
+      const depth = groundAt(under.x, under.z) + UNDERPASS.clearance - deckHeightAt(under);
+      if (depth <= 0.05) continue;
+      const ramp = Math.max(UNDERPASS.minRamp, (depth * Math.PI) / (2 * UNDERPASS.cutSlope));
+      lowerNetworkAt(network, under.road.id, under.x, under.z, depth, under.deck.road.width / 2 + 4, ramp);
+    }
+    solveRoadNetwork(network);
+  }
+  const roadSurfaces = carve();
+  heights = carveRoads(natural, roadSurfaces);
+  // Yarma köprünün bağlandığı uçları da indirmiş olabilir: tabliyeler son zeminden yeniden kurulur.
+  const settled = heights;
+  const decks = new Map<number, BridgeDeck>();
+  for (const deck of bridgeDecks(features.roads, (x, z) => sampleGrid(settled, x, z))) decks.set(deck.road.id, deck);
   const underpasses = findUnderpasses([...decks.values()], features.roads);
-  raiseOverRoads([...decks.values()], underpasses, (x, z) => sampleGrid(ground, x, z));
-  heights = cutUnderpasses(heights, underpasses, features.roads);
+  raiseOverRoads([...decks.values()], underpasses, groundAt);
   heights = applySea(lowerUnderDecks(heights, [...decks.values()]), sea);
   const wideDem = options.backdrop?.dem;
   if (wideDem) {
@@ -168,6 +190,8 @@ export function buildTiles(source: MapFeatures, options: BuildOptions): BuiltMap
       return sampleDem(wideDem, geo.lat, geo.lon) < SEA_LEVEL;
     });
   }
+
+  heights = pinRoads(heights, roadSurfaces);
 
   const areas = [
     ...sea.map((ring) => ({ kind: 'sea' as const, ring })),

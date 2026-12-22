@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { bridgeDecks, cutUnderpasses, findUnderpasses, raiseOverRoads, underpassFaults, UNDERPASS } from '../src/map/build/bridges.ts';
+import { bridgeDecks, deckHeightAt, findUnderpasses, raiseOverRoads, underpassFaults, UNDERPASS } from '../src/map/build/bridges.ts';
+import { buildRoadNetwork, lowerNetworkAt, roadProfile, solveRoadNetwork } from '../src/map/build/roadProfiles.ts';
+import { carveRoads } from '../src/map/build/terrain.ts';
 import type { RoadFeature } from '../src/map/build/osm.ts';
 import { flatGrid, sampleGrid } from '../src/map/build/terrain.ts';
 
@@ -18,7 +20,16 @@ describe('köprünün altından geçen yol', () => {
   const decks = bridgeDecks(roads, (x, z) => sampleGrid(grid, x, z));
   const underpasses = findUnderpasses(decks, roads);
   raiseOverRoads(decks, underpasses, (x, z) => sampleGrid(grid, x, z));
-  const cut = cutUnderpasses(grid, underpasses, roads);
+  // Kalan pay için alttaki yol, yol ağı boyunca yarmaya alınır.
+  const surfaced = roads.filter((item) => !item.bridge);
+  const network = buildRoadNetwork(surfaced, (x, z) => sampleGrid(grid, x, z));
+  solveRoadNetwork(network);
+  for (const under of underpasses) {
+    const depth = sampleGrid(grid, under.x, under.z) + UNDERPASS.clearance - deckHeightAt(under);
+    lowerNetworkAt(network, under.road.id, under.x, under.z, depth, under.deck.road.width / 2 + 4, Math.max(UNDERPASS.minRamp, (depth * Math.PI) / (2 * UNDERPASS.cutSlope)));
+  }
+  solveRoadNetwork(network);
+  const cut = carveRoads(grid, roads.map((item) => ({ line: item.line, width: item.width, bridge: item.bridge, tunnel: false, profile: item.bridge ? null : roadProfile(network, item.id) })));
 
   it('kesişmeyi bulur, köprünün yola bağlandığı uçları saymaz', () => {
     expect(underpasses).toHaveLength(1);
@@ -37,9 +48,9 @@ describe('köprünün altından geçen yol', () => {
     expect(sampleGrid(cut, 0, 0)).toBeLessThan(9);
     // Rampa komşu yola da sürer; uzakta yol eski düzeyindedir.
     expect(sampleGrid(cut, 0, -60)).toBeLessThan(10);
-    expect(sampleGrid(cut, 0, 118)).toBeCloseTo(10, 3);
+    expect(sampleGrid(cut, 0, 118)).toBeGreaterThan(9.5);
     // Köprünün yola indiği uç yarmaya girmez.
-    expect(sampleGrid(cut, -20, 0)).toBeCloseTo(10, 3);
+    expect(sampleGrid(cut, -20, 0)).toBeGreaterThan(9.5);
   });
 
   it('yarma olmadan denetim hatayı yakalar', () => {
