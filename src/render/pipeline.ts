@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { mrt, normalView, output, pass, vec3, vec4 } from 'three/tsl';
+import { emissive, mrt, normalView, output, pass, vec3, vec4 } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { denoise } from 'three/addons/tsl/display/DenoiseNode.js';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
@@ -10,8 +10,12 @@ export interface FramePipeline {
   dispose(): void;
 }
 
-/** Bloom yalnızca gerçekten parlak yüzeylerden (stop lambası, güneş yansıması, gökyüzü) taşsın. */
-const BLOOM = { strength: 0.16, radius: 0.5, threshold: 3 };
+/**
+ * Bloom yalnızca ışık saçan yüzeylerden (farlar, stop lambaları, pencere ve vitrin ışıkları) taşar:
+ * kaynağı sahnenin rengi değil, ayrı yazılan ışıma katmanıdır. Sahnenin renginden alındığında parlak
+ * gökyüzü bütün görüntüyü beyaz bir pusla örtüyordu.
+ */
+const BLOOM = { strength: 0.5, radius: 0.5, threshold: 0.1 };
 
 /**
  * Seçilen kaliteye göre kareyi çizen hattı kurar. Düşük ayarda sahne doğrudan çizilir; Orta ve
@@ -32,10 +36,15 @@ export function createFramePipeline(
   const pipeline = new THREE.RenderPipeline(renderer);
   const scenePass = pass(scene, camera);
   let color: THREE.Node<'vec4'>;
+  // Ek katmanlar sahneyle aynı geçişte yazılır: bloom için ışıma, ortam gölgelemesi için yüzey yönü.
+  scenePass.setMRT(mrt({
+    output,
+    ...(settings.bloom ? { emissive } : {}),
+    ...(settings.ambientOcclusion ? { normal: normalView } : {}),
+  }));
 
   if (settings.ambientOcclusion) {
-    // Ortam gölgelemesi derinlik ve yüzey yönüne bakar; ikisi sahneyle aynı geçişte yazılır.
-    scenePass.setMRT(mrt({ output, normal: normalView }));
+    // Ortam gölgelemesi derinlik ve yüzey yönüne bakar.
     const depth = scenePass.getTextureNode('depth');
     const normal = scenePass.getTextureNode('normal');
     const occlusion = ao(depth, normal, camera);
@@ -52,7 +61,9 @@ export function createFramePipeline(
     color = scenePass.getTextureNode('output');
   }
 
-  pipeline.outputNode = settings.bloom ? color.add(bloom(color, BLOOM.strength, BLOOM.radius, BLOOM.threshold)) : color;
+  pipeline.outputNode = settings.bloom
+    ? color.add(bloom(scenePass.getTextureNode('emissive'), BLOOM.strength, BLOOM.radius, BLOOM.threshold))
+    : color;
 
   return {
     render: () => pipeline.render(),

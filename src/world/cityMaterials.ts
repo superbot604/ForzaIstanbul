@@ -3,6 +3,7 @@ import {
   cameraPosition, cos, float, floor, fract, hash, mix, mx_noise_float, normalWorldGeometry, normalize, oneMinus, positionWorld, smoothstep,
   step, texture, time, transformNormalToView, uniform, uv, vec2, vec3, vertexColor,
 } from 'three/tsl';
+import { UV_SHOP, UV_STYLE } from './facadeCodes.ts';
 
 /** Bir yüzeyin fotoğraftan alınmış PBR dokuları. */
 export interface SurfaceTexture {
@@ -65,6 +66,9 @@ export const nightLevel = uniform(0);
 /** Gece ışığı yanan pencerelerin oranı ve ışığın rengi. */
 const LIT_WINDOWS = 0.3;
 const WINDOW_LIGHT = vec3(1, 0.62, 0.27);
+/** Gece açık kalan dükkânların oranı ve vitrin ışığının rengi. */
+const LIT_SHOPS = 0.65;
+const SHOP_LIGHT = vec3(1, 0.86, 0.62);
 
 /** Pencere deseninin silikleşmeye başladığı ve bittiği uzaklık (m): uzakta kırpışmayı önler. */
 const WINDOW_FADE_START = 320;
@@ -153,27 +157,64 @@ function overlayMaterial(layer: number, detailed: boolean, textures: SurfaceText
 function buildingMaterial(detailed: boolean, textures: SurfaceTextures | null): THREE.MeshStandardNodeMaterial {
   if (!detailed) return new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
   const material = new THREE.MeshStandardNodeMaterial({ metalness: 0 });
-  const coords = uv();
+  // `u` içindeki işaretler ayıklanır: dükkân katı ve bina üslubu (bkz. `tileGeometry.ts`).
+  const raw = uv();
+  const shop = step(UV_SHOP - 0.5, raw.x);
+  const rest = raw.x.sub(shop.mul(UV_SHOP));
+  const style = floor(rest.div(UV_STYLE));
+  const coords = vec2(rest.sub(style.mul(UV_STYLE)), raw.y);
   const cell = floor(coords);
   const inside = fract(coords);
-  const band = (value: typeof inside.x, low: number, high: number) =>
-    smoothstep(low, low + 0.03, value).mul(oneMinus(smoothstep(high - 0.03, high, value)));
+  type FloatNode = typeof inside.x;
+  const node = (value: FloatNode | number): FloatNode => (typeof value === 'number' ? float(value) : value);
+  const band = (value: FloatNode, low: FloatNode | number, high: FloatNode | number) =>
+    smoothstep(node(low), node(low).add(0.03), value).mul(oneMinus(smoothstep(node(high).sub(0.03), node(high), value)));
   const plaster = textures ? sample(textures, 'plaster', wallCoords()) : null;
   const wall = plaster ? vertexColor().rgb.mul(plaster.tint) : vertexColor().rgb;
-  const window = band(inside.x, 0.2, 0.8).mul(band(inside.y, 0.24, 0.76));
+  // Binanın değişmez sayısı: duvar renginin oranı gölgelendirmeden etkilenmez.
+  const building = vertexColor().r.div(vertexColor().g.add(0.001)).mul(913).add(style.mul(31));
   const near = oneMinus(smoothstep(WINDOW_FADE_START, WINDOW_FADE_END, distance));
+
+  // Üst katlar: pencerenin eni, boyu ve çerçevesi üsluba göre değişir.
+  const side = hash(style.mul(13.7).add(1)).mul(0.16).add(0.14);
+  const sill = hash(style.mul(7.3).add(2)).mul(0.14).add(0.14);
+  const head = hash(style.mul(3.1).add(3)).mul(0.1).add(0.72);
+  const window = band(inside.x, side, oneMinus(side)).mul(band(inside.y, sill, head));
+  const frame = band(inside.x, side.sub(0.05), oneMinus(side).add(0.05)).mul(band(inside.y, sill.sub(0.05), head.add(0.05)));
+  const frameTone = mix(float(1.2), float(0.62), step(0.5, hash(style.mul(5.9).add(4))));
+  // Kat arası çizgisi: bazı üsluplarda döşeme hizasında koyu bir şerit.
+  const onWall = step(0.0005, inside.x);
+  const slab = step(inside.y, 0.05).mul(onWall).mul(step(0.45, hash(style.mul(11.3).add(5))));
   // Her pencerenin tonu biraz farklıdır: perde, yansıma, ışık.
-  const tone = hash(cell.x.add(cell.y.mul(57)).add(vertexColor().r.mul(913)));
+  const tone = hash(cell.x.add(cell.y.mul(57)).add(building));
   const glass = mix(vec3(0.015, 0.022, 0.035), vec3(0.11, 0.12, 0.13), tone.mul(tone));
+  const upper = mix(mix(wall.mul(mix(float(1), float(0.84), slab)), wall.mul(frameTone), frame), glass, window);
+
+  // Dükkân katı: üstte renkli tabela, altında vitrin, en altta koyu süpürgelik.
+  const down = raw.y.negate();
+  const sign = band(down, 0.05, 0.25).mul(band(inside.x, 0.03, 0.97));
+  const mullion = oneMinus(band(inside.x, 0.47, 0.53));
+  const front = band(down, 0.3, 0.9).mul(band(inside.x, 0.07, 0.93)).mul(mullion);
+  const hue = hash(cell.x.mul(17).add(building));
+  // Tabela rengi: doygunluğu kısılmış bir renk çemberi; her dükkânınki farklıdır.
+  const signColor = cos(vec3(0, 0.33, 0.67).add(hue).mul(6.2832)).mul(0.22).add(0.3);
+  const plinth = smoothstep(0.9, 0.93, down);
+  const store = mix(mix(wall.mul(mix(float(1), float(0.6), plinth)), signColor, sign), glass, front);
+
+  const pane = mix(window, front, shop);
+  const pattern = mix(upper, store, shop);
   // Uzakta desen yerine ortalama renk kalır.
   const far = mix(wall, glass, 0.3);
-  material.colorNode = mix(mix(far, wall, near), glass, window.mul(near));
-  material.roughnessNode = mix(plaster ? plaster.roughness : float(0.85), float(0.12), window.mul(near));
-  material.metalnessNode = mix(float(0), float(0.45), window.mul(near));
-  // Gece pencerelerin bir kısmında ışık yanar; her pencerenin parlaklığı biraz farklıdır.
-  const lamp = hash(cell.x.mul(31).add(cell.y.mul(17)).add(vertexColor().g.mul(517)));
+  material.colorNode = mix(far, pattern, near);
+  material.roughnessNode = mix(plaster ? plaster.roughness : float(0.85), float(0.12), pane.mul(near));
+  material.metalnessNode = mix(float(0), float(0.45), pane.mul(near));
+  // Gece pencerelerin bir kısmında ışık yanar; vitrinlerin çoğu ve tabelalar aydınlıktır.
+  const lamp = hash(cell.x.mul(31).add(cell.y.mul(17)).add(building));
   const lit = step(1 - LIT_WINDOWS, lamp).mul(lamp.mul(1.2).sub(0.1));
-  material.emissiveNode = WINDOW_LIGHT.mul(lit).mul(window).mul(nightLevel).mul(1.1);
+  const homes = WINDOW_LIGHT.mul(lit).mul(window).mul(1.1);
+  const open = step(1 - LIT_SHOPS, hash(cell.x.mul(23).add(building).add(7)));
+  const stores = SHOP_LIGHT.mul(front).mul(open).mul(0.75).add(signColor.mul(sign).mul(open).mul(0.9));
+  material.emissiveNode = mix(homes, stores, shop).mul(nightLevel);
   return material;
 }
 

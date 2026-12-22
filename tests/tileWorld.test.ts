@@ -116,8 +116,9 @@ describe('karo geometrisi', () => {
       expect(outward).toBeGreaterThan(0);
     }
     const heights = mesh.positions.filter((_, i) => i % 3 === 1);
-    // L biçimli binanın köşelerinde zemin 20,5..22,2 m. Çatı, bu aralığın ortasından 30 m yukarıdadır.
-    expect(Math.max(...heights)).toBeCloseTo(21.35 + 30, 3);
+    // L biçimli binanın köşelerinde zemin 20,5..22,2 m. Çatı, bu aralığın ortasından 30 m yukarıdadır;
+    // düz çatının çevresinde 0,45 m'lik korkuluk duvarı durur.
+    expect(Math.max(...heights)).toBeCloseTo(21.35 + 30 + 0.45, 3);
     // Yamaçtaki bina en alçak köşesinin altından başlar, altında boşluk kalmaz.
     expect(Math.min(...heights)).toBeLessThan(ground(originX + 100, originZ + 100));
   });
@@ -293,5 +294,28 @@ describe('karo çarpışması', () => {
     expect(vehicle.pose().position.z).toBeLessThan(wallZ);
     expect(vehicle.pose().position.z).toBeGreaterThan(wallZ - 6);
     expect(vehicle.speedKmh()).toBeLessThan(5);
+  });
+});
+
+describe('araziye serme', () => {
+  // Yolun ortasından geçen bir sırt: x = 128 m'de arazi kırılır, iki yana %15 eğimle iner.
+  const ridge = (x: number) => 30 - 0.15 * Math.abs(x - 128);
+  const tile: Tile = {
+    v: TILE_FORMAT_VERSION, x: 0, z: 0, h: heightsFrom((x) => ridge(x)),
+    roads: [{ k: 'primary', w: 12, p: [1000, 300, 1560, 2200] }], buildings: [], areas: [], barriers: [],
+  };
+
+  it('arazi yolun içinde kırılıyorsa yol üçgenleri araziye bölünür ve hiçbir yerde altında kalmaz', () => {
+    const mesh = buildTileGeometry(tile, '0_0').roads!;
+    const p = mesh.positions;
+    for (let t = 0; t < mesh.indices.length; t += 3) {
+      const [a, b, c] = [mesh.indices[t]! * 3, mesh.indices[t + 1]! * 3, mesh.indices[t + 2]! * 3];
+      // Üçgenin ortası ve kenar ortaları arazinin üstünde kalmalı.
+      for (const [u, v, w] of [[1 / 3, 1 / 3, 1 / 3], [0.5, 0.5, 0], [0, 0.5, 0.5], [0.5, 0, 0.5]] as const) {
+        const x = p[a]! * u + p[b]! * v + p[c]! * w;
+        const y = p[a + 1]! * u + p[b + 1]! * v + p[c + 1]! * w;
+        expect(y - ridge(x)).toBeGreaterThan(0.005);
+      }
+    }
   });
 });

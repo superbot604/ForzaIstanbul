@@ -49,11 +49,16 @@ Bu depo tek bir oyun içerir: İstanbul'da geçen, tarayıcıda çalışan açı
   kutular karosu yüklenince gizlenir. Aracın sınırı bölgenin kenarıdır; yol çıkışlarında bariyer durur.
   Ham verisi `npm run map:backdrop` ve `npm run map:footprints` ile iner (`data/backdrop/`).
 - Zemin katmanları (alan, kaldırım, yol) araziye serilir ve derinlik yazmadan, `renderOrder` sırasıyla boyanır.
+  Katmanlar arazi ağının üçgenleriyle aynı yüzeyi okur (`meshSampler`); arazi bir üçgenin içinde kırılıyorsa
+  üçgen arazi üçgenlerine bölünür (`drapeTriangle`), böylece asfaltın üstüne arazi çıkmaz. Kaldırım ve bordür
+  yolun iki yanında birer şerittir. Derleme, yolun kenarından 6 m öteye kadar zemini yolun düzeyine çeker.
 - Yükseklik tek kaynaktan okunur: karodaki `h` ızgarası (`heightSampler`). Çizim ve fizik zemini aynı
   ızgaradan kurulur; yeni bir nesne zemine `heightSampler` ile oturtulur, elle yükseklik yazılmaz.
 - Köprü tabliyesi araziye serilmez: yüksekliği yol kaydındaki `e` alanından okunur (`heightAlongLine`),
   derinlik yazan yapı ağına (`structures`) eklenir ve çarpışma ağına girer. Bina ağında yalnızca binalar
   durur; cephe deseni `uv` özniteliğinden okunur (`u` pencere aralığı, `v` çatıdan aşağı kat).
+  `u` değerine bina üslubu ve dükkân katı işareti eklenir (`src/world/facadeCodes.ts`); malzeme pencere biçimini,
+  vitrini ve tabelayı buna göre boyar. Çatı, balkon, renk ve üslup binanın değişmez sayısından (`s`) türetilir.
 - Şehir malzemeleri `src/world/cityMaterials.ts` içindedir: kalite ayarına göre takım kurulur,
   kalite ayarının `surfaceDetail` ve `water` alanları seçer. Karo ağına malzeme `slot` adıyla bağlanır.
   Deniz düz bir yüzeydir; dalga yalnızca malzemenin normalinde yaşar ve oyun mantığına girmez.
@@ -92,6 +97,7 @@ Bu depo tek bir oyun içerir: İstanbul'da geçen, tarayıcıda çalışan açı
   yalnızca işaretleri yeniler. Garaj ve harita aynı anda açık olmaz; ikisi de etkinlik sırasında kapanır.
 - Ham veri (`data/osm/`, `data/dem/`, `data/footprints/`, `data/backdrop/`, `data/audio/`) depoya girmez: `npm run map:fetch`
   (hepsini indirir), `npm run map:dem`, `npm run map:footprints`, `npm run map:backdrop`, `npm run map:build`.
+- Bloom yalnızca ışıma katmanından (malzemenin `emissive` çıktısı) beslenir; gökyüzü ve parlak yüzeyler taşmaz.
 - Kare `src/render/pipeline.ts` üzerinden çizilir; kalite ayarlarının sayıları yalnızca
   `src/config/quality.ts` içinde durur. Yeni efekt bir kalite ayarına bağlanır ve Düşük ayarda kapalıdır.
 - Yol haritası ve fazların çıkış ölçütleri `README.md` içindedir.
