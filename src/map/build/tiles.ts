@@ -6,6 +6,7 @@ import { bridgeDecks, deckHeightAt, findUnderpasses, lowerUnderDecks, raiseOverR
 import { buildRoadNetwork, lowerNetworkAt, roadProfile, solveRoadNetwork } from './roadProfiles.ts';
 import { smoothRoads } from './smoothRoads.ts';
 import { findCrossings } from './crossings.ts';
+import { placeProps, PROP_KINDS } from './props.ts';
 import { fitRoadsToBuildings } from './clearance.ts';
 import { addFootprints } from './footprints.ts';
 import { buildCoverGrid, encodeCover } from './groundCover.ts';
@@ -203,6 +204,8 @@ export function buildTiles(source: MapFeatures, options: BuildOptions): BuiltMap
   ];
 
   const crossings = findCrossings(features.roads).filter((c) => c.x >= region.minX && c.x < region.maxX && c.z >= region.minZ && c.z < region.maxZ);
+  const inRegion = (x: number, z: number) => x >= region.minX && x < region.maxX && z >= region.minZ && z < region.maxZ;
+  const props = placeProps(features.spots ?? [], crossings, features.roads, features.buildings).filter((prop) => inRegion(prop.x, prop.z));
   const tiles = new Map<string, Tile>();
   for (let tz = minZ; tz <= maxZ; tz++) {
     for (let tx = minX; tx <= maxX; tx++) {
@@ -256,6 +259,13 @@ export function buildTiles(source: MapFeatures, options: BuildOptions): BuiltMap
         );
       }
       if (marks.length) tile.c = marks;
+
+      const furniture: number[] = [];
+      for (const prop of props) {
+        if (tileIndex(prop.x) !== tx || tileIndex(prop.z) !== tz) continue;
+        furniture.push(Math.round((prop.x - originX) / TILE_UNIT), Math.round((prop.z - originZ) / TILE_UNIT), Math.round(prop.yaw * 100), PROP_KINDS.indexOf(prop.kind));
+      }
+      if (furniture.length) tile.p = furniture;
 
       for (const building of features.buildings) {
         const [cx, cz] = centroid(building.ring);

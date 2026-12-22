@@ -8,6 +8,7 @@ export interface OsmNode {
   id: number;
   lat: number;
   lon: number;
+  tags?: Record<string, string>;
 }
 export interface OsmWay {
   type: 'way';
@@ -49,7 +50,17 @@ export interface BarrierFeature {
   height: number;
   line: Point[];
 }
+/** Haritadaki tek noktalık donanım: trafik ışığı, otobüs durağı. */
+export interface SpotFeature {
+  id: number;
+  kind: 'signal' | 'busStop';
+  x: number;
+  z: number;
+}
+
 export interface MapFeatures {
+  /** Trafik ışıkları ve duraklar; yoksa sokak donanımı yalnızca yol ağından türetilir. */
+  spots?: SpotFeature[];
   roads: RoadFeature[];
   buildings: BuildingFeature[];
   areas: AreaFeature[];
@@ -212,7 +223,14 @@ export function extractFeatures(elements: readonly OsmElement[], projection: Pro
     return result.length >= 3 ? result : null;
   };
 
-  const features: MapFeatures = { roads: [], buildings: [], areas: [], barriers: [], coastlines: [] };
+  const features: MapFeatures = { roads: [], buildings: [], areas: [], barriers: [], coastlines: [], spots: [] };
+  for (const element of [...elements].sort((a, b) => a.id - b.id)) {
+    if (element.type !== 'node' || !element.tags) continue;
+    const kind = element.tags.highway === 'traffic_signals' ? 'signal' : element.tags.highway === 'bus_stop' ? 'busStop' : null;
+    if (!kind) continue;
+    const [x, z] = projection.toWorld(element.lat, element.lon);
+    features.spots!.push({ id: element.id, kind, x, z });
+  }
   const coast: number[][] = [];
   // Kimlik sırasıyla işlemek çıktıyı girdinin sırasından bağımsız kılar.
   const sortedWays = [...ways.values()].sort((a, b) => a.id - b.id);
