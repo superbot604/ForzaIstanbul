@@ -1,5 +1,5 @@
 import {
-  TILE_FORMAT_VERSION, TILE_SIZE, TILE_UNIT, encodeHeights, tileIndex, tileKey,
+  HEIGHT_CELL, TILE_FORMAT_VERSION, TILE_SIZE, TILE_UNIT, encodeHeights, tileIndex, tileKey,
   type Coords, type MapManifest, type Tile,
 } from '../tileFormat.ts';
 import { bridgeDecks, lowerUnderDecks, type BridgeDeck } from './bridges.ts';
@@ -19,7 +19,7 @@ import {
 } from './geometry.ts';
 import { stableUnit, type MapFeatures, type RoadFeature } from './osm.ts';
 import {
-  applySea, carveRoads, createHeightGrid, flatGrid, removeSpikes, sampleGrid, smoothGrid, tileHeights,
+  applySea, carveRoads, createHeightGrid, flatGrid, removeSpikes, sampleDem, sampleGrid, sinkOutside, smoothGrid, tileHeights,
   type DemGrid, type HeightGrid,
 } from './terrain.ts';
 import { heightAlongLine } from '../lineHeight.ts';
@@ -106,6 +106,18 @@ function pickSpawn(roads: readonly RoadFeature[], region: Rect, preferred?: stri
 }
 
 /** Özellikleri 256 m'lik karolara böler. Aynı girdi her zaman aynı çıktıyı verir. */
+/** Bölgenin dışındaki düğümlerde zemin örtüsünü sıfırlar: orada ot ve ağaç bitmez. */
+function insideOnly<T extends { [index: number]: number; length: number }>(cover: T, originX: number, originZ: number, region: Rect): T {
+  const nodes = Math.round(Math.sqrt(cover.length));
+  for (let j = 0; j < nodes; j++) {
+    for (let i = 0; i < nodes; i++) {
+      const x = originX + i * HEIGHT_CELL, z = originZ + j * HEIGHT_CELL;
+      if (x < region.minX || x > region.maxX || z < region.minZ || z > region.maxZ) cover[j * nodes + i] = 0;
+    }
+  }
+  return cover;
+}
+
 export function buildTiles(source: MapFeatures, options: BuildOptions): BuiltMap {
   const { region } = options;
   // Yollar duvarlara sığdırılır, yolun üstünde duran binalar ayıklanır; sonraki her adım bunu kullanır.
@@ -138,6 +150,16 @@ export function buildTiles(source: MapFeatures, options: BuildOptions): BuiltMap
   const decks = new Map<number, BridgeDeck>();
   for (const deck of bridgeDecks(features.roads, (x, z) => sampleGrid(ground, x, z))) decks.set(deck.road.id, deck);
   heights = applySea(lowerUnderDecks(heights, [...decks.values()]), sea);
+  const wideDem = options.backdrop?.dem;
+  if (wideDem) {
+    const projection = createProjection(options.origin);
+    /** Geniş yükseklik verisinde deniz yüzeyi sıfıra yakındır. */
+    const SEA_LEVEL = 0.6;
+    heights = sinkOutside(heights, region, (x, z) => {
+      const geo = projection.toGeo(x, z);
+      return sampleDem(wideDem, geo.lat, geo.lon) < SEA_LEVEL;
+    });
+  }
 
   const areas = [
     ...sea.map((ring) => ({ kind: 'sea' as const, ring })),
@@ -164,7 +186,7 @@ export function buildTiles(source: MapFeatures, options: BuildOptions): BuiltMap
       const tile: Tile = {
         v: TILE_FORMAT_VERSION, x: tx, z: tz,
         h: encodeHeights(tileHeights(heights, tx, tz)),
-        g: encodeCover(cover.tile(tx, tz)),
+        g: encodeCover(insideOnly(cover.tile(tx, tz), originX, originZ, region)),
         roads: [], buildings: [], areas: [], barriers: [],
       };
 
@@ -210,7 +232,7 @@ export function buildTiles(source: MapFeatures, options: BuildOptions): BuiltMap
         const oriented = signedArea(building.ring) < 0 ? [...building.ring].reverse() : building.ring;
         const p = encodeRing(oriented, originX, originZ);
         if (p.length < 6) continue;
-        tile.buildings.push({ p, h: Math.round(building.height * 10) / 10, s: Math.floor(stableUnit(building.id) * 1000) });
+        tile.buildings.push({ p, h: Math.round(building.height * 10) / 10, s: Math.floor(stableUnit(building.id) * 1000), ...(building.mosque ? { k: 1 as const } : {}) });
       }
 
       for (const area of areas) {

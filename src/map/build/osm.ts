@@ -36,6 +36,8 @@ export interface BuildingFeature {
   id: number;
   height: number;
   ring: Point[];
+  /** Cami: kubbe ve minareyle kurulur. */
+  mosque?: boolean;
 }
 export interface AreaFeature {
   kind: AreaKind;
@@ -114,6 +116,11 @@ function isOffGround(tags: Record<string, string>): boolean {
     tags.building === 'roof' || tags.bridge !== undefined || tags.tunnel !== undefined ||
     tags.location === 'underground' || (Number.isFinite(layer) && layer !== 0)
   );
+}
+
+/** Cami binası mı: ibadethane olarak işaretlenmiş, Müslümanlara ait ya da türü cami olan bina. */
+export function isMosque(tags: Record<string, string>): boolean {
+  return tags.building === 'mosque' || (tags.amenity === 'place_of_worship' && tags.religion === 'muslim');
 }
 
 export function buildingHeight(tags: Record<string, string>, id: number): number {
@@ -219,7 +226,7 @@ export function extractFeatures(elements: readonly OsmElement[], projection: Pro
 
     if (tags.building && tags.building !== 'no') {
       const outline = isOffGround(tags) ? null : ring(way.nodes);
-      if (outline) features.buildings.push({ id: way.id, height: buildingHeight(tags, way.id), ring: outline });
+      if (outline) features.buildings.push({ id: way.id, height: buildingHeight(tags, way.id), ring: outline, ...(isMosque(tags) ? { mosque: true } : {}) });
       continue;
     }
 
@@ -274,7 +281,7 @@ export function extractFeatures(elements: readonly OsmElement[], projection: Pro
       const outline = ring(ids);
       if (!outline) continue;
       if (isBuilding && isOffGround(tags)) continue;
-      if (isBuilding) features.buildings.push({ id: relation.id, height: buildingHeight(tags, relation.id), ring: outline });
+      if (isBuilding) features.buildings.push({ id: relation.id, height: buildingHeight(tags, relation.id), ring: outline, ...(isMosque(tags) ? { mosque: true } : {}) });
       else if (area) features.areas.push({ kind: area, ring: outline });
     }
   }

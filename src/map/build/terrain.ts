@@ -284,3 +284,20 @@ export function flatGrid(tiles: { minX: number; minZ: number; maxX: number; maxZ
     data: new Float32Array(cols * rows).fill(height),
   };
 }
+
+/**
+ * Bölgenin dışında kalan düğümleri düzeltir. Karolar bölgeden biraz taşar ama kıyı çizgisi yalnızca
+ * bölgenin içinde bilinir; dışarıda deniz olan yer kara sanılıp ot ve ağaçla kaplanıyordu. `wet`
+ * bir noktanın denizde olup olmadığını geniş yükseklik verisinden bildirir.
+ */
+export function sinkOutside(grid: HeightGrid, region: { minX: number; minZ: number; maxX: number; maxZ: number }, wet: (x: number, z: number) => boolean): HeightGrid {
+  const data = new Float32Array(grid.data);
+  for (let j = 0; j < grid.rows; j++) {
+    for (let i = 0; i < grid.cols; i++) {
+      const x = grid.originX + i * grid.cell, z = grid.originZ + j * grid.cell;
+      if (x >= region.minX && x <= region.maxX && z >= region.minZ && z <= region.maxZ) continue;
+      if (wet(x, z)) data[j * grid.cols + i] = SEA_FLOOR;
+    }
+  }
+  return { ...grid, data };
+}

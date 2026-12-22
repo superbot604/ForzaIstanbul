@@ -51,6 +51,8 @@ export interface TileBuilding {
   h: number;
   /** Renk ve ayrıntı çeşitlemesi için sabit tohum. */
   s: number;
+  /** Özel yapı türü: 1 cami (kubbe ve minare). Yoksa sıradan bina. */
+  k?: 1;
 }
 
 export interface TileArea {

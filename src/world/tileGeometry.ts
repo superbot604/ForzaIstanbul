@@ -163,6 +163,16 @@ const HIP_MAX_SPAN = 16;
 const HIP_MAX_HEIGHT = 19;
 /** Bina izinin, kendi dikdörtgenini en az bu oranda doldurması gerekir; yoksa çatı düz kalır. */
 const HIP_MIN_FILL = 0.8;
+/** Cami: taş duvar ve kurşun kubbe renkleri; kubbe ve minare ölçüleri (m). */
+const MOSQUE = {
+  wall: hex(0xd6cfbf), lead: hex(0x7f8890), stone: hex(0xe2dccf),
+  /** Kubbenin yarıçapı, bina dikdörtgeninin kısa yarı eninin bu katıdır; en çok `maxDome`. */
+  domeShare: 0.82, maxDome: 11, drum: 1.6,
+  minaretRadius: 0.95, minaretRise: 15, balcony: 0.72, cone: 4.5,
+  /** Bu alandan (m²) büyük camiye iki minare kurulur. */
+  twinArea: 420,
+} as const;
+
 /** Çatı çıkışı (merdiven evi) konan en küçük düz çatı (m²) ve kutunun ölçüleri (m). */
 const ROOF_HOUSE_MIN_AREA = 140;
 const ROOF_HOUSE = { long: 4.2, short: 3.2, height: 2.5, clearance: 3.4 } as const;
@@ -978,6 +988,87 @@ function addHipRoof(builder: MeshBuilder, box: Box, y: number, color: Color): vo
   addSlope(builder, [p3, p0, r0], color, 0.85);
 }
 
+/** Dik eksenli, kesik koni biçiminde bir halka: yan yüzler dışa bakar. */
+function addRound(builder: MeshBuilder, cx: number, cz: number, r0: number, y0: number, r1: number, y1: number, segments: number, color: Color): void {
+  const slope = (r0 - r1) / Math.max(1e-6, y1 - y0);
+  for (let s = 0; s < segments; s++) {
+    const a0 = (s / segments) * Math.PI * 2, a1 = ((s + 1) / segments) * Math.PI * 2;
+    const mid = (a0 + a1) / 2;
+    const length = Math.hypot(1, slope);
+    const nx = Math.cos(mid) / length, ny = slope / length, nz = Math.sin(mid) / length;
+    // Yüzler arasında hafif ton farkı: yuvarlaklık güneş yokken de okunur.
+    const shade = 0.82 + 0.18 * Math.max(0, Math.cos(mid - 0.9));
+    addQuad(builder, [
+      [cx + Math.cos(a0) * r0, y0, cz + Math.sin(a0) * r0], [cx + Math.cos(a1) * r0, y0, cz + Math.sin(a1) * r0],
+      [cx + Math.cos(a1) * r1, y1, cz + Math.sin(a1) * r1], [cx + Math.cos(a0) * r1, y1, cz + Math.sin(a0) * r1],
+    ], nx, ny, nz, color, shade);
+  }
+}
+
+/** Minare: gövde, şerefe, üst gövde ve külah. */
+function addMinaret(builder: MeshBuilder, x: number, z: number, bottom: number, top: number): void {
+  const r = MOSQUE.minaretRadius;
+  const peak = top + MOSQUE.minaretRise;
+  const balcony = bottom + (peak - bottom) * MOSQUE.balcony;
+  addRound(builder, x, z, r * 1.25, bottom, r, bottom + 3, 8, MOSQUE.stone);
+  addRound(builder, x, z, r, bottom + 3, r * 0.86, balcony, 8, MOSQUE.stone);
+  addRound(builder, x, z, r * 0.86, balcony, r * 1.55, balcony + 0.5, 8, MOSQUE.stone);
+  addRound(builder, x, z, r * 1.55, balcony + 0.5, r * 1.55, balcony + 1.4, 8, MOSQUE.stone);
+  addRound(builder, x, z, r * 1.55, balcony + 1.4, r * 0.8, balcony + 1.4, 8, MOSQUE.stone);
+  addRound(builder, x, z, r * 0.8, balcony + 1.4, r * 0.74, peak, 8, MOSQUE.stone);
+  addRound(builder, x, z, r * 0.95, peak, 0.02, peak + MOSQUE.cone, 8, MOSQUE.lead);
+}
+
+/** Cami: taş duvarlar, düz çatının üstünde kasnaklı kubbe ve köşelerde minare. */
+function addMosque(builder: MeshBuilder, ring: readonly number[], bottom: number, top: number): void {
+  const count = ring.length / 2;
+  for (let i = 0; i < count; i++) {
+    const j = (i + 1) % count;
+    const ax = ring[i * 2]!, az = ring[i * 2 + 1]!, bx = ring[j * 2]!, bz = ring[j * 2 + 1]!;
+    const length = Math.hypot(bx - ax, bz - az);
+    if (length < 1e-4) continue;
+    const nx = (bz - az) / length, nz = -(bx - ax) / length;
+    const a0 = builder.vertex(ax, bottom, az, nx, 0, nz, MOSQUE.wall, 0.78);
+    const b0 = builder.vertex(bx, bottom, bz, nx, 0, nz, MOSQUE.wall, 0.78);
+    const b1 = builder.vertex(bx, top, bz, nx, 0, nz, MOSQUE.wall);
+    const a1 = builder.vertex(ax, top, az, nx, 0, nz, MOSQUE.wall);
+    builder.triangle(a0, b0, b1, nx, 0, nz);
+    builder.triangle(a0, b1, a1, nx, 0, nz);
+    // Uzun, dar pencereler: cephe üslubu 1, iki katta bir sıra.
+    const bays = length < FACADE_MIN_WALL ? 0 : Math.min(60, Math.max(1, Math.round(length / (FACADE_BAY * 1.4))));
+    const v = (bottom - top) / (FACADE_FLOOR * 1.6);
+    builder.setUv(a0, UV_STYLE, v);
+    builder.setUv(b0, UV_STYLE + bays, v);
+    builder.setUv(b1, UV_STYLE + bays, 0);
+    builder.setUv(a1, UV_STYLE, 0);
+  }
+  fillFlat(builder, ring, top, MOSQUE.lead);
+  const box = boundingBox(ring);
+  if (!box) return;
+  const radius = Math.min(MOSQUE.maxDome, box.halfShort * MOSQUE.domeShare);
+  if (radius >= 2.5) {
+    addRound(builder, box.cx, box.cz, radius, top, radius, top + MOSQUE.drum, 16, MOSQUE.wall);
+    // Yarım küre: enlem halkaları.
+    const RINGS = 5;
+    for (let k = 0; k < RINGS; k++) {
+      const t0 = (k / RINGS) * (Math.PI / 2), t1 = ((k + 1) / RINGS) * (Math.PI / 2);
+      addRound(builder, box.cx, box.cz, Math.cos(t0) * radius, top + MOSQUE.drum + Math.sin(t0) * radius, Math.max(0.02, Math.cos(t1) * radius), top + MOSQUE.drum + Math.sin(t1) * radius, 16, MOSQUE.lead);
+    }
+  }
+  // Minareler dikdörtgenin köşelerinde, duvarın hemen içinde durur.
+  const inset = MOSQUE.minaretRadius * 1.3;
+  const corner = (sa: number, sb: number): [number, number] => [
+    box.cx + box.ax * (box.halfLong - inset) * sa - box.az * (box.halfShort - inset) * sb,
+    box.cz + box.az * (box.halfLong - inset) * sa + box.ax * (box.halfShort - inset) * sb,
+  ];
+  const first = corner(1, 1);
+  addMinaret(builder, first[0], first[1], bottom, top);
+  if (ringArea(ring) >= MOSQUE.twinArea) {
+    const second = corner(-1, 1);
+    addMinaret(builder, second[0], second[1], bottom, top);
+  }
+}
+
 /** Bir duvarın önüne, kat hizasında balkon ekler: döşeme, ön korkuluk ve iki yan. */
 function addBalcony(builder: MeshBuilder, ax: number, az: number, bx: number, bz: number, nx: number, nz: number, y: number, color: Color): void {
   const ox = nx * BALCONY.depth, oz = nz * BALCONY.depth;
@@ -1215,7 +1306,8 @@ export function buildTileGeometry(tile: Tile, key: string): TileGeometry {
     // Yamaçtaki bina, en alçak köşesinin altından başlar.
     const top = Math.max((low + high) / 2 + building.h, high + 2.5);
     const bottoms = new Array<number>(count).fill(low - FOUNDATION);
-    addBuilding(buildings, ring, grounds, low - FOUNDATION, top, building.h, building.s, nearStreet);
+    if (building.k === 1) addMosque(buildings, ring, low - FOUNDATION, top);
+    else addBuilding(buildings, ring, grounds, low - FOUNDATION, top, building.h, building.s, nearStreet);
     addColliderWalls(colliderVertices, colliderIndices, ring, bottoms, new Array<number>(count).fill(Math.min(top, high + COLLIDER_HEIGHT)), true);
   }
   // Köprüler: tabliye araziden bağımsız kurulur, üstünde sürülür.

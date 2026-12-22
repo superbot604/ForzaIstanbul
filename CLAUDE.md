@@ -59,6 +59,9 @@ Bu depo tek bir oyun içerir: İstanbul'da geçen, tarayıcıda çalışan açı
   durur; cephe deseni `uv` özniteliğinden okunur (`u` pencere aralığı, `v` çatıdan aşağı kat).
   `u` değerine bina üslubu ve dükkân katı işareti eklenir (`src/world/facadeCodes.ts`); malzeme pencere biçimini,
   vitrini ve tabelayı buna göre boyar. Çatı, balkon, renk ve üslup binanın değişmez sayısından (`s`) türetilir.
+- Camiler OpenStreetMap etiketinden tanınır (karoda bina kaydında `k: 1`) ve kubbe ile minareyle kurulur (`addMosque`).
+- Karolar bölgeden biraz taşar; bölgenin dışında deniz olan düğümler geniş yükseklik verisine bakılarak deniz
+  tabanına indirilir (`sinkOutside`) ve orada zemin örtüsü yazılmaz.
 - Şehir malzemeleri `src/world/cityMaterials.ts` içindedir: kalite ayarına göre takım kurulur,
   kalite ayarının `surfaceDetail` ve `water` alanları seçer. Karo ağına malzeme `slot` adıyla bağlanır.
   Deniz düz bir yüzeydir; dalga yalnızca malzemenin normalinde yaşar ve oyun mantığına girmez.
