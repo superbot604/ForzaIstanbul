@@ -9,7 +9,7 @@ import type { Point } from './geometry.ts';
 /** Yol ekseni bir binanın içinde bu kadar ilerliyorsa bina yolun üstündedir ve alınmaz (m). */
 const CROSSING_LENGTH = 3;
 /** Daraltılan bir sokağın inebileceği en küçük genişlik (m): bir araç rahat geçer. */
-export const MIN_STREET_WIDTH = 3.4;
+export const MIN_STREET_WIDTH = 4;
 /** Ana yollar tahmin edilen genişliğinin en çok bu oranına kadar daralır; gerisinde bina ayıklanır. */
 const MAIN_ROAD_KEEP = 0.75;
 /** Duvarın yola bu kadar taşması hoş görülür (m); daha fazlası yolu tıkar. */
