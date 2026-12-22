@@ -1,12 +1,13 @@
-import type { SoundState } from './soundModel';
+import { createCarGraph, soundFiles, type CarGraph } from './carGraph';
+import { SOUND, type SoundState } from './soundModel';
 
 /**
- * Araç sesleri. Hiçbir ses dosyası kullanılmaz: motor, lastik, rüzgâr ve çarpma Web Audio ile
- * kodla üretilir. Tarayıcı sesi ancak kullanıcı bir tuşa bastıktan sonra açar; `unlock` o zaman çağrılır.
+ * Araç sesleri. Motor, lastik, yol, rüzgâr ve çarpma `public/assets/audio/` altındaki gerçek kayıtlardan
+ * çalınır (kaynakları `ASSETS.md` içindedir). Tarayıcı sesi ancak kullanıcı bir tuşa bastıktan sonra açar;
+ * `unlock` o zaman çağrılır ve kayıtlar o anda yüklenmeye başlar. Yükleme bitene kadar oyun sessizdir.
  */
 
 const MUTE_KEY = 'istanbul-yaris.ses';
-const MASTER_LEVEL = 0.55;
 
 export interface CarAudio {
   /** İlk kullanıcı girdisinde çağrılır; ses bağlamını kurar ya da uyandırır. */
@@ -16,110 +17,41 @@ export interface CarAudio {
   /** Sesi açar ya da kapatır; yeni durumu döndürür. */
   toggleMute(): boolean;
   readonly muted: boolean;
+  /** Kayıtların durumu: ilk girdiden önce `bekliyor`, sonra `yukleniyor`, sonunda `hazir` ya da `hata`. */
+  readonly status: 'bekliyor' | 'yukleniyor' | 'hazir' | 'hata';
 }
 
-interface Graph {
-  context: AudioContext;
-  master: GainNode;
-  engineTones: OscillatorNode[];
-  engineFilter: BiquadFilterNode;
-  engineGain: GainNode;
-  skidFilter: BiquadFilterNode;
-  skidGain: GainNode;
-  windFilter: BiquadFilterNode;
-  windGain: GainNode;
-  noise: AudioBuffer;
+/** Kayıtları indirip çözer. Anahtar, `assets/audio/` altındaki yoldur. */
+export async function loadSounds(context: BaseAudioContext, base: URL): Promise<Map<string, AudioBuffer>> {
+  const entries = await Promise.all(
+    soundFiles().map(async (path) => {
+      const response = await fetch(new URL(path, base));
+      if (!response.ok) throw new Error(`Ses indirilemedi: ${path}`);
+      return [path, await context.decodeAudioData(await response.arrayBuffer())] as const;
+    }),
+  );
+  return new Map(entries);
 }
 
-/** Her tonun temel frekansa oranı ve düzeyi: iki testere dişi ve bir alt kare dalga. */
-const ENGINE_TONES: { type: OscillatorType; ratio: number; level: number }[] = [
-  { type: 'sawtooth', ratio: 1, level: 0.5 },
-  { type: 'sawtooth', ratio: 1.503, level: 0.22 },
-  { type: 'square', ratio: 0.5, level: 0.38 },
-];
-
-function buildGraph(muted: boolean): Graph | null {
-  const Context = window.AudioContext;
-  if (!Context) return null;
-  const context = new Context();
-  const master = context.createGain();
-  master.gain.value = muted ? 0 : MASTER_LEVEL;
-  master.connect(context.destination);
-
-  // İki saniyelik beyaz gürültü: lastik, rüzgâr ve çarpma bundan süzülür.
-  const noise = context.createBuffer(1, context.sampleRate * 2, context.sampleRate);
-  const samples = noise.getChannelData(0);
-  for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
-
-  const engineFilter = context.createBiquadFilter();
-  engineFilter.type = 'lowpass';
-  engineFilter.Q.value = 1.2;
-  const engineGain = context.createGain();
-  engineGain.gain.value = 0;
-  engineFilter.connect(engineGain).connect(master);
-  const engineTones = ENGINE_TONES.map((tone) => {
-    const oscillator = context.createOscillator();
-    oscillator.type = tone.type;
-    const level = context.createGain();
-    level.gain.value = tone.level;
-    oscillator.connect(level).connect(engineFilter);
-    oscillator.start();
-    return oscillator;
-  });
-
-  const loop = (filter: BiquadFilterNode, gain: GainNode, offset: number) => {
-    const source = context.createBufferSource();
-    source.buffer = noise;
-    source.loop = true;
-    gain.gain.value = 0;
-    source.connect(filter).connect(gain).connect(master);
-    source.start(0, offset);
-  };
-  const skidFilter = context.createBiquadFilter();
-  skidFilter.type = 'bandpass';
-  skidFilter.Q.value = 5;
-  const skidGain = context.createGain();
-  loop(skidFilter, skidGain, 0);
-  const windFilter = context.createBiquadFilter();
-  windFilter.type = 'lowpass';
-  const windGain = context.createGain();
-  loop(windFilter, windGain, 1);
-
-  return { context, master, engineTones, engineFilter, engineGain, skidFilter, skidGain, windFilter, windGain, noise };
-}
-
-/** Kısa, boğuk bir vuruş: süzülmüş gürültü patlaması ve alçalan bir ton. */
-function playImpact(graph: Graph, strength: number): void {
-  const { context, master, noise } = graph;
-  const now = context.currentTime;
-  const length = 0.18 + strength * 0.25;
-
-  const burst = context.createBufferSource();
-  burst.buffer = noise;
-  const filter = context.createBiquadFilter();
-  filter.type = 'lowpass';
-  filter.frequency.value = 500 + strength * 1600;
-  const burstGain = context.createGain();
-  burstGain.gain.setValueAtTime(0.25 + strength * 0.6, now);
-  burstGain.gain.exponentialRampToValueAtTime(0.001, now + length);
-  burst.connect(filter).connect(burstGain).connect(master);
-  burst.start(now, Math.random());
-  burst.stop(now + length);
-
-  const thud = context.createOscillator();
-  thud.type = 'sine';
-  thud.frequency.setValueAtTime(110, now);
-  thud.frequency.exponentialRampToValueAtTime(38, now + length);
-  const thudGain = context.createGain();
-  thudGain.gain.setValueAtTime(0.3 + strength * 0.5, now);
-  thudGain.gain.exponentialRampToValueAtTime(0.001, now + length);
-  thud.connect(thudGain).connect(master);
-  thud.start(now);
-  thud.stop(now + length);
+/** Ana çıkış: düzey ve tepe sınırlayıcı. Sınırlayıcı yalnızca üst üste binen yüksek sesleri tutar. */
+export function createMaster(context: BaseAudioContext, level: number): { input: GainNode; gain: GainNode } {
+  const input = context.createGain();
+  const limiter = context.createDynamicsCompressor();
+  limiter.threshold.value = -4;
+  limiter.knee.value = 3;
+  limiter.ratio.value = 12;
+  limiter.attack.value = 0.002;
+  limiter.release.value = 0.2;
+  const gain = context.createGain();
+  gain.gain.value = level;
+  input.connect(limiter).connect(gain).connect(context.destination);
+  return { input, gain };
 }
 
 export function createCarAudio(): CarAudio {
-  let graph: Graph | null = null;
+  let context: AudioContext | null = null;
+  let master: GainNode | null = null;
+  let graph: CarGraph | null = null;
   let failed = false;
   let muted = false;
   try {
@@ -129,37 +61,44 @@ export function createCarAudio(): CarAudio {
   }
   let lastImpact = 0;
 
+  function start(): void {
+    const created = new AudioContext();
+    context = created;
+    const out = createMaster(created, muted ? 0 : SOUND.master);
+    master = out.gain;
+    loadSounds(created, new URL('assets/audio/', document.baseURI))
+      .then((buffers) => {
+        graph = createCarGraph(created, buffers, out.input);
+      })
+      .catch(() => {
+        failed = true; // Sesler yüklenemediyse oyun sessiz sürer.
+      });
+  }
+
   return {
     get muted() {
       return muted;
     },
+    get status() {
+      return failed ? 'hata' : graph ? 'hazir' : context ? 'yukleniyor' : 'bekliyor';
+    },
     unlock() {
       if (failed) return;
       try {
-        graph ??= buildGraph(muted);
-        if (!graph) failed = true;
-        else if (graph.context.state === 'suspended') void graph.context.resume();
+        if (!context) start();
+        else if (context.state === 'suspended') void context.resume();
       } catch {
         failed = true; // Ses kurulamadıysa oyun sessiz sürer.
       }
     },
     update(sound, impact) {
-      if (!graph || graph.context.state !== 'running') return;
-      const now = graph.context.currentTime;
-      const smooth = 0.04;
-      // Ateşleme frekansı: rölantide 45 Hz, tam devirde 250 Hz dolayı.
-      const base = 34 + sound.rpm * 215;
-      ENGINE_TONES.forEach((tone, i) => graph?.engineTones[i]?.frequency.setTargetAtTime(base * tone.ratio, now, smooth));
-      graph.engineFilter.frequency.setTargetAtTime(260 + sound.rpm * 1500 + sound.load * 1900, now, smooth);
-      graph.engineGain.gain.setTargetAtTime(0.1 + sound.rpm * 0.1 + sound.load * 0.16, now, smooth);
-      graph.skidFilter.frequency.setTargetAtTime(900 + sound.skid * 500, now, smooth);
-      graph.skidGain.gain.setTargetAtTime(sound.skid * 0.5, now, 0.06);
-      graph.windFilter.frequency.setTargetAtTime(300 + sound.wind * 900, now, 0.1);
-      graph.windGain.gain.setTargetAtTime(sound.wind * 0.3, now, 0.1);
+      if (!graph || !context || context.state !== 'running') return;
+      const now = context.currentTime;
+      graph.apply(sound, now);
       // Art arda adımlara yayılan tek çarpma bir kez çalınır.
       if (impact > 0.02 && now - lastImpact > 0.12) {
         lastImpact = now;
-        playImpact(graph, impact);
+        graph.hit(impact, now);
       }
     },
     toggleMute() {
@@ -169,7 +108,7 @@ export function createCarAudio(): CarAudio {
       } catch {
         // Kayıt yazılamıyorsa seçim yalnızca bu oturumda geçerlidir.
       }
-      if (graph) graph.master.gain.setTargetAtTime(muted ? 0 : MASTER_LEVEL, graph.context.currentTime, 0.03);
+      if (master && context) master.gain.setTargetAtTime(muted ? 0 : SOUND.master, context.currentTime, 0.03);
       return muted;
     },
   };

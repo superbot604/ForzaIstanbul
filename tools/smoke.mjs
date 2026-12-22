@@ -96,6 +96,11 @@ try {
       await page.keyboard.up('KeyW');
       const speed = await page.evaluate(() => window.__race.speedKmh);
 
+      // Ses: ilk tuştan sonra kayıtlar indirilip çözülmüş olmalı.
+      await page.waitForFunction(() => ['hazir', 'hata'].includes(window.__race.audio), null, { timeout: 60_000 });
+      const audio = await page.evaluate(() => window.__race.audio);
+      if (audio !== 'hazir') throw new Error('ses kayıtları yüklenemedi');
+
       // Kurtarma: şehirde R aracı en yakın yola, durmuş halde koyar.
       if (testCase.tiles) {
         await page.keyboard.down('KeyR');

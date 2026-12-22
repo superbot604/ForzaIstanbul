@@ -73,6 +73,8 @@ interface DebugState {
   rivals: number;
   /** Ses modelinin seçtiği vites. */
   gear: number;
+  /** Ses kayıtlarının durumu (`CarAudio.status`). */
+  audio: string;
   /** Oyuncunun kredisi ve itibarı. */
   credits: number;
   reputation: number;
@@ -109,6 +111,7 @@ const state: DebugState = {
   position: 0,
   rivals: 0,
   gear: 1,
+  audio: 'bekliyor',
   credits: 0,
   reputation: 0,
   error: null,
@@ -495,6 +498,8 @@ async function start(): Promise<void> {
     }
     feel.last = { x: velocity.x, y: velocity.y, z: velocity.z };
     sound = soundModel.update(dt, {
+      engine: vehicle.engine(),
+      slip: vehicle.slip(),
       forwardSpeed: vehicle.forwardSpeed(),
       lateralSpeed: velocity.x * Math.cos(yaw) - velocity.z * Math.sin(yaw),
       velocity,
@@ -549,6 +554,7 @@ async function start(): Promise<void> {
       minimap.draw(car.root.position.x, car.root.position.z, vehicle.heading(), director);
     }
     if (sound) audio.update(sound, pendingImpact);
+    state.audio = audio.status;
     pendingImpact = 0;
     pipeline.render();
     state.hour = day.hour;
